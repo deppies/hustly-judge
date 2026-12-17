@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { createHandler } from '../../server/app.mjs';
+import { openStore } from '../../server/store.mjs';
 import { validateAiOutput, runAi } from '../../server/ai.mjs';
 import { loadFixture, readPdf } from '../../server/pdf.mjs';
 import { validateDeadline, validateScores, validateVideoSeconds, weightedTotal } from '../../server/rules.mjs';
@@ -100,4 +104,28 @@ test('edge session storage saves a private chunked PDF atomically and blocks a s
   assert.equal(await store.reserveDaily('ai', 1), false);
   const extraSessions = await Promise.all(Array.from({ length: 41 }, () => store.create({ demo: true })));
   assert.equal(new Set(extraSessions).size, 41);
+});
+
+test('concurrent submissions from independent handlers return the same receipt', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'hustly-submission-test-'));
+  const storage = openStore(directory);
+  t.after(async () => { storage.close(); await rm(directory, { recursive: true, force: true }); });
+  const handlerA = createHandler(storage);
+  const handlerB = createHandler(storage);
+  const origin = 'https://judge.example.com';
+  const first = await handlerA(new Request(`${origin}/api/session`));
+  const cookie = first.headers.get('set-cookie').split(';')[0];
+  const submit = (handler, route, input) => handler(new Request(`${origin}${route}`, {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(input),
+  }));
+  assert.equal((await submit(handlerA, '/api/reset', { preset: 'guided' })).status, 200);
+  const { videoUrl, prototypeUrl } = mock.fixtures['a-final'];
+  const input = { fixtureId: 'a-final', videoUrl, prototypeUrl };
+  const [firstReply, nextReply] = await Promise.all([submit(handlerA, '/api/submission', input), submit(handlerB, '/api/submission', input)]);
+  assert.equal(firstReply.status, 200);
+  assert.equal(nextReply.status, 200);
+  const [firstSubmission, nextSubmission] = await Promise.all([firstReply.json(), nextReply.json()]);
+  assert.ok(firstSubmission.data.receipt);
+  assert.equal(firstSubmission.data.receipt, nextSubmission.data.receipt);
+  assert.equal(firstSubmission.data.id, nextSubmission.data.id);
 });

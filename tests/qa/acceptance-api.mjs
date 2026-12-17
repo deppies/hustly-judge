@@ -16,11 +16,11 @@ const verifiedFormal = {
 };
 
 class Session {
-  #cookie;
+  #cookies = new Map();
 
   async call(method, path, request) {
     const headers = {};
-    if (this.#cookie) headers.cookie = this.#cookie;
+    if (this.#cookies.size) headers.cookie = [...this.#cookies.values()].join('; ');
     if (request !== undefined) headers['content-type'] = 'application/json';
     const response = await fetch(new URL(path, origin), {
       method,
@@ -29,8 +29,11 @@ class Session {
       redirect: 'manual',
       signal: AbortSignal.timeout(85_000),
     });
-    const cookie = response.headers.getSetCookie()[0];
-    if (cookie) this.#cookie = cookie.split(';', 1)[0];
+    for (const setCookie of response.headers.getSetCookie()) {
+      const cookie = setCookie.split(';', 1)[0];
+      const name = cookie.split('=', 1)[0];
+      this.#cookies.set(name, cookie);
+    }
     const payload = response.headers.get('content-type')?.includes('application/json')
       ? await response.json() : await response.arrayBuffer();
     return { status: response.status, payload, path };

@@ -4,6 +4,7 @@ import { sampleFile, workflow } from './workflow.mjs'
 
 const COOKIE = 'hustly_judge'
 const MAX_REQUEST_BYTES = 2_900_000
+const REPLAYABLE_WRITES = new Set(['/api/submission', '/api/results/publish'])
 const SAFE_HEADERS = {
   'Cache-Control': 'no-store',
   'Referrer-Policy': 'no-referrer',
@@ -73,6 +74,13 @@ function resultResponse(value, headers) {
   return value?.file ? fileResponse(value) : json({ data: value }, 200, headers)
 }
 
+function sameActorAndGeneration(previous, current) {
+  return previous.generation === current.generation &&
+    previous.actor.role === current.actor.role &&
+    previous.actor.teamId === current.actor.teamId &&
+    previous.actor.judgeId === current.actor.judgeId
+}
+
 export function createHandler(store, runtime = {}) {
   // Single-process mutations serialize within each session; the storage compare-and-set
   // also protects a worker deployment where requests can hit independent isolates.
@@ -133,17 +141,28 @@ export function createHandler(store, runtime = {}) {
       }
       const input = await readJson(request)
       return await serial(id, async () => {
-        const latest = await store.get(id)
-        if (!latest) throw new AppError(409, 'SESSION_REQUIRED', 'Phiên đã hết hạn. Hãy tải lại trang.')
-        let { version } = latest
-        const initialState = latest.state
-        const persist = async ({ state = initialState, ...options } = {}) => {
-          version = await store.save(id, state, { ...options, expectedVersion: version })
-        }
         const activeKey = path === '/api/triage' ? `${id}:${input.submissionId}` : null
         if (activeKey) localRunning.add(activeKey)
         try {
-          return resultResponse(await workflow({ store, id, state: initialState, persist, runtime }, method, path, input), headers)
+          const first = await store.get(id)
+          if (!first) throw new AppError(409, 'SESSION_REQUIRED', 'Phiên đã hết hạn. Hãy tải lại trang.')
+          async function apply(snapshot) {
+            let { version } = snapshot
+            const initialState = snapshot.state
+            const persist = async ({ state = initialState, ...options } = {}) => {
+              version = await store.save(id, state, { ...options, expectedVersion: version })
+            }
+            return workflow({ store, id, state: initialState, persist, runtime }, method, path, input)
+          }
+          try {
+            return resultResponse(await apply(first), headers)
+          } catch (error) {
+            if (error.code !== 'SESSION_CONFLICT' || !REPLAYABLE_WRITES.has(path)) throw error
+            const latest = await store.get(id)
+            if (!latest || !sameActorAndGeneration(first.state, latest.state)) throw error
+            // The official submission signature and publication record decide whether this request already succeeded.
+            return resultResponse(await apply(latest), headers)
+          }
         } finally {
           if (activeKey) localRunning.delete(activeKey)
         }
