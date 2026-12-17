@@ -50,7 +50,19 @@ class DemoFlow:
         return payload.get("data")
 
     def navigate(self, path, heading):
-        self.page.locator(f'a[href="{path}"]').first.click()
+        link = self.page.locator(f'a[href="{path}"]').first
+        if link.is_visible():
+            link.click()
+        else:
+            labels = {
+                "/rubric": "Thiết lập rubric",
+                "/soat-bai": "Soát bài",
+                "/nop-bai": "Nộp bài",
+                "/so-loai": "Bảng sơ loại",
+                "/giam-khao": "Duyệt bài",
+                "/ket-qua": "Kết quả",
+            }
+            self.page.get_by_label("Các bước cuộc thi").select_option(label=labels[path])
         expect(self.page).to_have_url(f"{self.origin}{path}")
         self.heading(heading)
         self.log("navigate", path=path)
@@ -200,7 +212,11 @@ class DemoFlow:
             page.keyboard.press("Escape")
             expect(preview).not_to_be_visible()
             self.click(self.button("Duyệt nhận xét", index=index).click, "/api/results/approve")
-        page.get_by_label("Số đội được chọn (top N)").fill("2")
+        top_n = page.get_by_label("Số đội được chọn (top N)")
+        if top_n.evaluate("e => e.tagName") == "SELECT":
+            top_n.select_option("2")
+        else:
+            top_n.fill("2")
         page.get_by_label("Tôi xác nhận công bố kết quả").check()
         published = self.click(self.button("Công bố kết quả").click, "/api/results/publish")
         assert published["publishedAt"]
