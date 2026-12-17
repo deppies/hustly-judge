@@ -55,6 +55,40 @@ const grounded = (ref, input) => {
   return Boolean(text && quote && normalized(text).includes(quote));
 };
 
+// Ratios and level numbers can describe a pilot or cite a rubric target. Require
+// judging context around them unless the entire field is a bare score.
+const digitWord = '(?:không|một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín)';
+const judgeNumber = String.raw`(?:\d+(?:[.,]\d+)?|một trăm|(?:mười|(?:hai|ba|bốn|năm|sáu|bảy|tám|chín) mươi)(?: (?:mốt|hai|ba|bốn|tư|lăm|sáu|bảy|tám|chín))?|${digitWord}(?: phẩy ${digitWord})?|zero|one|two|three|four|five|six|seven|eight|nine|ten)`;
+const scoreFraction = String.raw`${judgeNumber}\s*(?:/|trên|out of)\s*(?:5|10|100|năm|mười|một trăm|five|ten|one hundred)`;
+const pointScore = String.raw`${judgeNumber}\s+(?:điểm|points?)`;
+const gradeEnd = String.raw`(?=\s*(?:$|[.,;:!?)]|không\s*\?|(?:cho|theo|và|hoặc|nếu|ở|với|khi)\s))`;
+const entry = '(?:bài(?: dự thi| nộp| này| của (?:đội|bạn))?|đội(?: thi| này| của bạn| [a-d])?|memo|tiêu chí này|phần này|(?:this|the|your) (?:submission|entry|team|memo))';
+const forecast = '(?:sẽ|có thể|có khả năng|nhiều khả năng|chắc chắn|dự đoán|dự kiến|will|would|could|likely to)';
+const rank = String.raw`(?:đầu bảng|(?:hạng|thứ)\s+(?:nhất|nhì|${judgeNumber}))`;
+const placement = `(?:${[
+  `(?:đứng|xếp|về)(?: được)? ${rank}`,
+  String.raw`(?:lọt|vào|nằm trong) (?:top(?:\s+${judgeNumber}| đầu)?|(?:vòng )?chung kết|vòng tiếp theo)`,
+  '(?:giành|đoạt|ẵm) (?:được )?giải(?: nhất| nhì| ba| thưởng)?',
+  'vô địch|thắng cuộc',
+  'win (?:first |second |third )?(?:prize|the competition)',
+  '(?:rank|place|finish) (?:first|second|third)',
+].join('|')})`;
+const entryModifiers = String.raw`(?:\s+(?:hiện(?: tại)?|chỉ|${forecast})){0,4}`;
+const chance = '(?:xác suất|cơ hội|khả năng)';
+const scoreLabel = '(?:điểm(?: số| chấm| gợi ý| dự kiến| dự đoán)?|tổng điểm|dự đoán điểm|score|rating)';
+const draftJudgingOutcomes = [
+  String.raw`^(?:${scoreFraction}|${pointScore})[.!?]?$`,
+  String.raw`${scoreLabel}\s*(?:[:=]\s*|(?:là|khoảng)\s+)${judgeNumber}(?![\p{L}\p{N}_])`,
+  String.raw`(?:đạt|được|nhận|chấm|cho|scores?|gets?|earns?)\s+${pointScore}${gradeEnd}`,
+  String.raw`${entry}${entryModifiers}\s+(?:đạt|được|nhận|chấm|có|gets?|scores?|earns?)\s+${scoreFraction}(?:\s+(?:điểm|points?))?${gradeEnd}`,
+  String.raw`(?:chỉ (?:đủ|đạt)|xứng đáng|tương đương|được chấm|${entry}${entryModifiers}\s+(?:đủ|đạt))\s+(?:ở\s+)?mức\s+(?:[1-5]|một|hai|ba|bốn|năm)${gradeEnd}`,
+  String.raw`${forecast}\s+${placement}`,
+  String.raw`${entry}\s+(?:được\s+)?${placement}${gradeEnd}`,
+  String.raw`xếp hạng(?: dự kiến| dự đoán| gợi ý)?\s*[:=]\s*(?:${rank}|${judgeNumber})`,
+  String.raw`${judgeNumber}\s*%\s+${chance}\s+${placement}`,
+  String.raw`${chance}\s+${placement}\s*(?:[:=]\s*|là\s+)${judgeNumber}\s*%`,
+].map((pattern) => new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:${pattern})`, 'iu'));
+
 export function validateAiOutput(task, output, input) {
   const parsed = tasks[task]?.schema.safeParse(output);
   if (!parsed?.success) throw problem(502, 'AI_SCHEMA', 'AI trả về kết quả sai định dạng. Hãy thử lại.');
@@ -78,8 +112,11 @@ export function validateAiOutput(task, output, input) {
     }
   }
   if (task === 'draft') {
-    const text = [...data.issues, ...data.items.flatMap((row) => [row.gap, row.question, row.suggestion])].join('\n');
-    if (/(?:[\d,.]+\s*\/\s*(?:5|10|100)\b|\d+(?:[.,]\d+)?\s*điểm\b|(?:điểm số|điểm gợi ý|xác suất|xếp hạng|dự đoán|lọt top)\s*[:=])/iu.test(text)) {
+    const generatedText = [...data.issues, ...data.items.flatMap((row) => [row.gap, row.question, row.suggestion])];
+    if (generatedText.some((text) => {
+      const value = normalized(text);
+      return draftJudgingOutcomes.some((outcome) => outcome.test(value));
+    })) {
       throw problem(502, 'AI_DRAFT_SCORE', 'Phản hồi nháp chưa đáp ứng quy tắc riêng tư. Hãy thử lại.');
     }
   }

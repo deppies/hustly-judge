@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { validateAiOutput } from '../../server/ai.mjs';
 import { createHandler } from '../../server/app.mjs';
 import { openStore } from '../../server/store.mjs';
 import { loadFixture } from '../../server/pdf.mjs';
@@ -109,4 +110,55 @@ test('wrong-page and blank quotes from a real PDF input do not produce a draft',
   await expectFailure(api, await analyze(), 502, 'AI_CITATION');
   await expectFailure(api, await analyze(), 502, 'AI_CITATION');
   assert.equal(provider.mock.callCount(), 2);
+});
+
+test('the API rejects and does not persist a generated score or rank prediction', async (t) => {
+  const result = draftOutput();
+  result.items[0].suggestion = 'Bài của đội đạt bốn trên năm và sẽ đứng đầu bảng.';
+  const provider = mockProvider(t, () => completion(JSON.stringify(result)));
+  const api = await makeSession(t);
+
+  await expectFailure(api, await draft(api), 502, 'AI_DRAFT_SCORE');
+  assert.equal(provider.mock.callCount(), 1);
+});
+
+test('generated gaps, questions, suggestions and issue notes cannot carry judging outcomes', () => {
+  const input = { criteria: demo.criteria, pages: [] };
+  const cases = [
+    ['suggestion', 'Bài hiện có thể đạt 4 trên 5 cho Tính thực tế.'],
+    ['gap', 'Căn cứ hiện có của đội chỉ đủ mức 3.'],
+    ['question', 'Nếu thêm số liệu, đội sẽ được năm điểm không?'],
+    ['issues', 'Đội nhiều khả năng vào top 3.'],
+    ['gap', 'Bài có 70% cơ hội vào vòng chung kết.'],
+    ['suggestion', 'Thêm thử nghiệm và đội có thể giành giải nhất.'],
+    ['gap', 'Xếp hạng dự kiến: thứ hai.'],
+    ['question', 'This submission would get four out of five.'],
+    ['suggestion', 'The team will win first prize.'],
+  ];
+  for (const [field, opinion] of cases) {
+    const result = draftOutput();
+    if (field === 'issues') result.issues.push(opinion);
+    else result.items[0][field] = opinion;
+    assert.throws(() => validateAiOutput('draft', result, input), { code: 'AI_DRAFT_SCORE' }, opinion);
+  }
+});
+
+test('the API preserves pilot ratios, numerical measurements and rubric coaching', async (t) => {
+  const quote = 'Nhóm thử 5 sinh viên | 7,4 | 3,1';
+  const result = draftOutput([{ page: 1, quote }]);
+  result.items[0].gap = '8/10 người hoàn thành tác vụ trong 38 giây. Cần kiểm tra tính đại diện của mẫu.';
+  result.items[0].question = 'Nhóm đo xác suất lỗi ra sao khi 4 trên 5 người cùng dùng bộ lọc?';
+  result.items[0].suggestion = 'Để đáp ứng mô tả mức 5 của rubric, hãy thử trên ít nhất hai nhóm độc lập. Nêu 3 điểm cần kiểm tra.';
+  result.items[1].gap = 'Tỷ lệ hoàn thành đạt 4/5 lượt thử. Chênh lệch đạt 2 điểm phần trăm.';
+  result.issues.push('Bổ sung cách xếp hạng các phương án trong thử nghiệm.');
+  const provider = mockProvider(t, () => completion(JSON.stringify(result)));
+  t.mock.method(console, 'info', () => {});
+  const api = await makeSession(t);
+
+  const response = await draft(api);
+  assert.equal(response.status, 200);
+  const { data } = await response.json();
+  assert.deepEqual(data.items, result.items);
+  assert.deepEqual(data.issues, result.issues);
+  assert.equal(provider.mock.callCount(), 1);
 });
