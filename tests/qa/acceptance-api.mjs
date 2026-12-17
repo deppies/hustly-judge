@@ -261,6 +261,43 @@ test('RULE-03: unreadable, invalid, oversized and over-page-limit PDFs', { skip:
   }
 });
 
+test('AI-ERR: unavailable live AI returns an error and never silently creates a sample draft',
+  { skip: !files || live }, async () => {
+    const session = await Session.reset('guided');
+    const state = ok(await session.get('/api/session'));
+    assert.equal(state.aiEnabled, false, 'Use HUSTLY_QA_LIVE=1 when the live provider is enabled');
+    await session.act('team', 'a');
+    const input = { file: await file('draft-v2.pdf'), mode: 'live' };
+    rejected(await session.post('/api/drafts', input), [503]);
+    assert.deepEqual(ok(await session.get('/api/drafts')), []);
+  },
+);
+
+test('ROLE-03: uploaded official PDF remains separate from sample draft history',
+  { skip: !files }, async () => {
+    const session = await Session.reset('guided');
+    await session.act('team', 'a');
+    const draft = ok(await session.post('/api/drafts', { fixtureId: 'a-draft', mode: 'sample' }));
+    const official = await file('official.pdf');
+    const submission = ok(await session.post('/api/submission', {
+      file: official, videoUrl: unverifiedVideo, prototypeUrl,
+    }));
+    assert.notEqual(submission.id, draft.id);
+    assert.match(submission.pages[0].text, /OFFICIAL/);
+    assert.match(submission.pages[0].text, /173/);
+    assert.match(submission.pages[0].text, /71/);
+    assert.doesNotMatch(submission.pages[0].text, /BASELINE|REVISED/);
+    await session.act('organizer');
+    ok(await session.post('/api/phase', { phase: 'closed' }));
+    const route = `/api/submissions/${submission.id}/file`;
+    const serialized = await session.get(route);
+    assert.equal(serialized.status, 200);
+    assert.equal(Buffer.from(serialized.payload).toString('base64'), official.base64);
+    assert.equal(JSON.stringify(ok(await session.get('/api/triage'))).includes(draft.id), false);
+    rejected(await session.post('/api/triage', { submissionId: submission.id, mode: 'sample' }), [400, 409, 422]);
+  },
+);
+
 test('ROLE-02 and E2E-05: neutral queue, independent review gate and score boundaries', async () => {
   const session = await Session.reset('guided');
   await session.act('team', 'a');
@@ -338,19 +375,18 @@ test('E2E-06 and ROLE-04: incomplete result block, reviewed publish, retry and p
   rejected(await session.get('/api/results'), [403, 404]);
 });
 
-test('RULE-04: tie at the top-N cutoff requires an explicit selection and reason', async () => {
+test('RULE-04: judge divergence is flagged and a cutoff tie requires selection and reason', async () => {
   const session = await Session.reset('guided');
   await session.act('team', 'a');
   ok(await session.post('/api/submission', formal));
   await session.act('organizer');
   ok(await session.post('/api/phase', { phase: 'closed' }));
-  const commonScore = 4;
   for (const judgeId of ['j1', 'j2']) {
     await session.act('judge', judgeId);
     for (const { teamId, submissionId } of ok(await session.get('/api/queue'))) {
       const reviewPath = `/api/review/${submissionId}`;
       const { rubric } = ok(await session.get(reviewPath));
-      const score = ['a', 'b'].includes(teamId) ? commonScore : 3;
+      const score = ['a', 'b'].includes(teamId) && judgeId === 'j1' ? 5 : 3;
       const scores = Object.fromEntries(rubric.criteria.map(criterion => [criterion.id, score]));
       ok(await session.post(`${reviewPath}/independent`, { judgement: 'Independent QA review.' }));
       ok(await session.post(`${reviewPath}/final`, { scores, rationale: 'QA tie case.' }));
@@ -362,6 +398,9 @@ test('RULE-04: tie at the top-N cutoff requires an explicit selection and reason
     const expected = ['a', 'b'].includes(row.teamId) ? 80 : 60;
     assert.equal(row.reviewCount, 2);
     assert.equal(row.total, expected);
+    if (['a', 'b'].includes(row.teamId)) {
+      assert.match(row.flags.join(' '), /lệch|chênh|diverg|disagree/i, `judge divergence for ${row.teamId}`);
+    }
     ok(await session.post('/api/results/approve', {
       teamId: row.teamId,
       feedback: 'Reviewed on this independent QA pass.',

@@ -62,7 +62,7 @@ class DemoFlow:
                 "/giam-khao": "Duyệt bài",
                 "/ket-qua": "Kết quả",
             }
-            self.page.get_by_label("Các bước cuộc thi").select_option(label=labels[path])
+            self.page.get_by_role("combobox", name="Các bước cuộc thi").select_option(label=labels[path])
         expect(self.page).to_have_url(f"{self.origin}{path}")
         self.heading(heading)
         self.log("navigate", path=path)
@@ -198,6 +198,7 @@ class DemoFlow:
         self.stage = "ket-qua"
         self.navigate("/ket-qua", "Duyệt và công bố kết quả")
         self.role("organizer")
+        approved = {}
         for index in range(4):
             draft_button = self.button("Dùng nhận xét mẫu", index=index)
             self.click(draft_button.click, "/api/results/draft", (200, 201, 409, 422))
@@ -211,7 +212,8 @@ class DemoFlow:
             expect(preview).to_contain_text(f"QA đã duyệt nhận xét {index + 1}.")
             page.keyboard.press("Escape")
             expect(preview).not_to_be_visible()
-            self.click(self.button("Duyệt nhận xét", index=index).click, "/api/results/approve")
+            row = self.click(self.button("Duyệt nhận xét", index=index).click, "/api/results/approve")
+            approved[row["teamId"]] = row["feedback"]
         top_n = page.get_by_label("Số đội được chọn (top N)")
         if top_n.evaluate("e => e.tagName") == "SELECT":
             top_n.select_option("2")
@@ -222,7 +224,10 @@ class DemoFlow:
         assert published["publishedAt"]
         self.take("06-ket-qua")
         self.button("Xem hộp kết quả đội").click()
-        expect(page.get_by_text(re.compile("QA đã duyệt nhận xét"))).to_be_visible()
+        self.heading("Kết quả của đội")
+        visible_feedback = page.get_by_text(re.compile("QA đã duyệt nhận xét")).filter(visible=True)
+        expect(visible_feedback).to_have_count(1)
+        expect(visible_feedback).to_have_text(approved[page.get_by_label("Đội demo").input_value()])
         self.take("06-hop-ket-qua-doi")
         self.log("completed", mode="sample")
 
