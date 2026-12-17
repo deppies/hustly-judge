@@ -19,6 +19,8 @@ const readRoutes = {
 };
 const maxFileBytes = 2 * 1024 * 1024;
 const state = { session: null, route: currentRoute(), data: null, ui: {}, files: {}, pending: false, alert: null };
+let queuedNavigation;
+let queuedPop = false;
 
 function currentRoute() {
   return routes.find(({ path }) => path === location.pathname) || routes[1];
@@ -109,7 +111,12 @@ async function execute(operation, { moveFocus = false } = {}) {
     }
     if (queuedPop) {
       queuedPop = false;
+      queuedNavigation = undefined;
       onPop();
+    } else if (queuedNavigation) {
+      const destination = queuedNavigation;
+      queuedNavigation = undefined;
+      requestNavigation(destination);
     }
   }
 }
@@ -155,6 +162,14 @@ async function navigate(destination, { chooseRole = true, method = 'pushState' }
     history[method](null, '', `${target.path}${url.search}`);
   }
   await reload();
+}
+
+function requestNavigation(destination) {
+  if (state.pending) {
+    queuedNavigation = destination;
+    return;
+  }
+  void execute(() => navigate(destination), { moveFocus: true });
 }
 
 async function changeActor(update) {
@@ -420,7 +435,7 @@ root.addEventListener('click', (event) => {
   const link = event.target.closest('a[data-route]');
   if (link && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
     event.preventDefault();
-    execute(() => navigate(link.href), { moveFocus: true });
+    requestNavigation(link.href);
     return;
   }
   const trigger = event.target.closest('button[data-action]');
@@ -490,7 +505,7 @@ root.addEventListener('change', (event) => {
   }
   const key = input.dataset.select;
   if (!key) return;
-  if (key === 'route') return execute(() => navigate(input.value), { moveFocus: true });
+  if (key === 'route') return requestNavigation(input.value);
   if (['role', 'teamId', 'judgeId'].includes(key)) return execute(() => changeActor({ [key]: input.value }), { moveFocus: true });
   if (key === 'reviewId') {
     return execute(async () => {
@@ -514,7 +529,6 @@ for (const type of ['dragover', 'dragleave', 'drop']) {
   });
 }
 
-let queuedPop = false;
 function onPop() {
   if (state.pending) { queuedPop = true; return; }
   if (state.route.path === '/giam-khao') clearInputs();

@@ -98,4 +98,6 @@ test('edge session storage saves a private chunked PDF atomically and blocks a s
   assert.equal(await store.file(id, 'sample'), undefined);
   assert.equal(await store.reserveDaily('ai', 1), true);
   assert.equal(await store.reserveDaily('ai', 1), false);
+  const extraSessions = await Promise.all(Array.from({ length: 41 }, () => store.create({ demo: true })));
+  assert.equal(new Set(extraSessions).size, 41);
 });

@@ -2,8 +2,9 @@ import { AppError } from '../server/errors.mjs';
 
 const DAY = 86_400_000;
 const CHUNK = 256 * 1024;
-const SESSION_LIMIT = 40;
+const SESSION_LIMIT = 300;
 const BYTE_LIMIT = 8 * 1024 * 1024;
+const DEMO_BYTE_LIMIT = 200 * 1024 * 1024;
 
 export function edgeStore(db) {
   const sql = (statement, ...params) => db.prepare(statement).bind(...params);
@@ -38,8 +39,12 @@ export function edgeStore(db) {
       }
       size += addFiles.reduce((sum, file) => sum + file.bytes.byteLength, 0);
       if (size > BYTE_LIMIT) throw new AppError(413, 'STORAGE_LIMIT', 'Phiên đã vượt giới hạn lưu tài liệu.');
-      const guard = 'EXISTS (SELECT 1 FROM sessions WHERE id = ? AND version = ? AND expires > ?)';
-      const match = [id, expectedVersion, now];
+      const growth = size - current.bytes;
+      const capacity = ' AND (SELECT COALESCE(SUM(bytes), 0) FROM sessions WHERE expires > ?) + ? <= ?';
+      const capacityParams = growth > 0 ? [now, growth, DEMO_BYTE_LIMIT] : [];
+      const capacityClause = growth > 0 ? capacity : '';
+      const guard = `EXISTS (SELECT 1 FROM sessions WHERE id = ? AND version = ? AND expires > ?)${capacityClause}`;
+      const match = [id, expectedVersion, now, ...capacityParams];
       const batch = [];
       if (reset) batch.push(sql(`DELETE FROM documents WHERE session_id = ? AND ${guard}`, id, ...match));
       else for (const key of new Set(removeFiles)) {
@@ -51,9 +56,14 @@ export function edgeStore(db) {
           batch.push(sql(`INSERT INTO documents SELECT ?, ?, ?, ? WHERE ${guard}`, id, fileId, offset / CHUNK, chunk.buffer, ...match));
         }
       }
-      batch.push(sql('UPDATE sessions SET state = ?, bytes = ?, version = version + 1 WHERE id = ? AND version = ? AND expires > ?', JSON.stringify(state), size, ...match));
+      batch.push(sql(`UPDATE sessions SET state = ?, bytes = ?, version = version + 1 WHERE id = ? AND version = ? AND expires > ?${capacityClause}`, JSON.stringify(state), size, ...match));
       const results = await db.batch(batch);
-      if (!results.at(-1).meta.changes) throw conflict();
+      if (!results.at(-1).meta.changes) {
+        if (growth > 0 && (await sql('SELECT version FROM sessions WHERE id = ? AND expires > ?', id, now).first())?.version === expectedVersion) {
+          throw new AppError(503, 'DEMO_STORAGE_LIMIT', 'Kho PDF demo đã đầy. Thử lại sau khi phiên cũ hết hạn.');
+        }
+        throw conflict();
+      }
       return expectedVersion + 1;
     },
     async file(id, key) {
