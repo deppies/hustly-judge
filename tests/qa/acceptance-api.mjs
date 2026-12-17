@@ -427,20 +427,24 @@ test('AI-A/B/C/D: new PDFs, changed evidence, page validation, final submission 
   skip: !files || !live,
   timeout: 480_000,
 }, async (context) => {
-  const session = await Session.reset('guided');
+  const session = await Session.reset('fresh');
   const initial = ok(await session.get('/api/session'));
   assert.equal(initial.aiEnabled, true, 'live AI is not enabled on this build');
+  assert.equal(initial.rubric, null);
   await session.act('organizer');
   const extraction = ok(await session.post('/api/rubric/extract', { file: await file('ruby-rubric.pdf'), mode: 'live' }));
   assertLive(extraction, context);
   assert.deepEqual(extraction.criteria.map(criterion => criterion.weight).sort((a, b) => a - b), [10, 10, 15, 20, 20, 25]);
   assert.ok(extraction.criteria.every(criterion =>
     criterion.source?.page === 2 && ['1', '3', '5'].every(level => criterion.levels[level])));
+  const rubric = ok(await session.post('/api/rubric/publish', { criteria: extraction.criteria }));
+  assert.deepEqual(rubric.criteria.map(item => item.id), extraction.criteria.map(item => item.id));
 
   await session.act('team', 'a');
   const draft1 = ok(await session.post('/api/drafts', { file: await file('draft-v1.pdf'), mode: 'live' }));
   assertLive(draft1, context);
   assertNoDraftScores(draft1);
+  assert.deepEqual(new Set(draft1.items.map(item => item.criterionId)), new Set(rubric.criteria.map(item => item.id)));
   assert.match(JSON.stringify(draft1.items), /anecdotal|timed|số liệu|định lượng|đo lường/i);
   const draft2 = ok(await session.post('/api/drafts', { file: await file('draft-v2.pdf'), mode: 'live' }));
   assertLive(draft2, context);
@@ -453,6 +457,7 @@ test('AI-A/B/C/D: new PDFs, changed evidence, page validation, final submission 
   const submitted = ok(await session.post('/api/submission', {
     file: await file('official.pdf'), videoUrl: unverifiedVideo, prototypeUrl,
   }));
+  assert.equal(submitted.rubricVersion, rubric.version);
   const path = `/api/review/${submitted.id}`;
 
   await session.act('organizer');
@@ -467,13 +472,26 @@ test('AI-A/B/C/D: new PDFs, changed evidence, page validation, final submission 
 
   for (const judgeId of ['j1', 'j2']) {
     await session.act('judge', judgeId);
+    const beforeReview = ok(await session.get(path));
+    assert.equal(beforeReview.rubric.version, rubric.version);
+    assertNoPrematureScores(beforeReview);
     const independent = 'The fixed task order and three participants require a larger randomized trial.';
     ok(await session.post(`${path}/independent`, { judgement: independent }));
-    const scores = Object.fromEntries(initial.rubric.criteria.map(item => [item.id, 2]));
+    const revealed = ok(await session.post(`${path}/reveal`, {}));
+    assert.deepEqual(revealed.items, assessment.items);
+    const scores = Object.fromEntries(rubric.criteria.map(item => [item.id, 2]));
     ok(await session.post(`${path}/final`, { scores, rationale: independent }));
   }
   await session.act('organizer');
   const feedback = ok(await session.post('/api/results/draft', { teamId: 'a', mode: 'live' }));
   assertLive(feedback, context);
   assert.match(feedback.feedback, /three|ba người|3 người|thứ tự|cỡ mẫu|ngẫu nhiên|mẫu thử/i);
+  ok(await session.post('/api/results/approve', { teamId: 'a', feedback: feedback.feedback, acknowledgeFlags: true }));
+  const published = ok(await session.post('/api/results/publish', { topN: 1 }));
+  assert.equal(published.rows.length, 1);
+  assert.equal(published.rows[0].total, 40, 'result uses both human scores');
+  await session.act('team', 'a');
+  const delivered = ok(await session.get('/api/results'));
+  assert.equal(delivered.row.teamId, 'a');
+  assert.equal(delivered.row.feedback, feedback.feedback);
 });

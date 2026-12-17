@@ -51,7 +51,8 @@ export function isAiEnabled() {
 const normalized = (value) => value.normalize('NFC').replace(/\s+/g, ' ').trim();
 const grounded = (ref, input) => {
   const text = ref.page === null ? input.text : input.pages?.find((p) => p.page === ref.page)?.text;
-  return Boolean(text && normalized(text).includes(normalized(ref.quote)));
+  const quote = normalized(ref.quote);
+  return Boolean(text && quote && normalized(text).includes(quote));
 };
 
 export function validateAiOutput(task, output, input) {
@@ -149,12 +150,13 @@ async function provider(task, input, { model, apiKey, scope, reserveAttempt }) {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (reserveAttempt) await reserveAttempt(scope);
     else reserve(scope);
-    let result;
+    let result, responseText;
     try {
       result = await fetch(ENDPOINT, {
         method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
         body, signal: AbortSignal.timeout(35_000), redirect: 'error',
       });
+      if (result.ok) responseText = await result.text();
     } catch {
       if (!attempt) { await delay(250); continue; }
       throw problem(503, 'AI_TIMEOUT', 'Không nhận được phản hồi AI. Hãy thử lại sau.');
@@ -166,7 +168,7 @@ async function provider(task, input, { model, apiKey, scope, reserveAttempt }) {
     }
     let answer, value;
     try {
-      answer = await result.json();
+      answer = JSON.parse(responseText);
       value = JSON.parse(answer.choices?.[0]?.message?.content);
     } catch {
       throw problem(502, 'AI_SCHEMA', 'AI không trả về JSON có thể đọc được. Hãy thử lại.');
