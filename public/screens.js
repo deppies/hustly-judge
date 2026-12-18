@@ -269,7 +269,8 @@ export function resultProgress(data, ui) {
   const top = Number(ui.topN ?? data?.topN ?? 1);
   const rows = data?.publishedAt ? (data.rows || []) : cutoffRows(data?.rows || [], top);
   const approvedTeamIds = rows.filter((row) => isApproved(row, ui.feedback?.[row.teamId])).map((row) => row.teamId);
-  return { top, rows, reviewed: approvedTeamIds.length, approvedTeamIds };
+  const reviewed = approvedTeamIds.length;
+  return { top, rows, reviewed, approvedTeamIds, complete: rows.length > 0 && reviewed === rows.length };
 }
 
 function teamResults(session, data) {
@@ -278,10 +279,11 @@ function teamResults(session, data) {
   </section>`;
 }
 
-export function resultScreen({ session, ui, data }) {
+export function resultScreen({ session, ui, data, pending }) {
   if (session.actor.role === 'team') return teamResults(session, data);
   const published = data?.publishedAt;
-  const { top, rows, reviewed } = resultProgress(data, ui);
+  const { top, rows, reviewed, complete } = resultProgress(data, ui);
+  const publishDisabled = pending || !complete;
   const tie = tieGroup(rows, top);
   return `<div class="columns">
     <section class="card stack">${heading('Duyệt nhận xét theo đội', 'Điểm hiển thị do giám khảo xác nhận.')}
@@ -312,8 +314,8 @@ export function resultScreen({ session, ui, data }) {
           ${tie.tied.map((row) => `<label class="choice"><input type="checkbox" name="selectedTeamIds" value="${escape(row.teamId)}"${ui.tiedIds?.includes(row.teamId) ? ' checked' : ''}>${escape(teamName(session, row.teamId))} · ${formattedScore(row.total)}</label>`).join('')}
           <label><span class="label">Lý do phân định đồng điểm</span><textarea id="tie-reason" name="tieReason" required maxlength="1500">${escape(ui.tieReason)}</textarea></label></div>` : ''}
         <p class="muted">Mỗi đội chỉ nhận kết quả và nhận xét của mình trong hộp kết quả.</p>
-        <label class="choice"><input type="checkbox" name="confirmPublish" required> Tôi xác nhận công bố kết quả</label>
-        <div class="actions">${submit('Công bố kết quả', { disabled: !rows.length || reviewed !== rows.length })}</div>
+        <label class="choice"><input type="checkbox" name="confirmPublish" required${publishDisabled ? ' disabled' : ''}> Tôi xác nhận công bố kết quả</label>
+        <div class="actions">${submit('Công bố kết quả', { disabled: publishDisabled })}</div>
       </form>`}
       <div class="actions">${button('Xem hộp kết quả đội', 'change-role', { value: 'team', tone: 'secondary' })}</div>
     </section>

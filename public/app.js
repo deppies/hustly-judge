@@ -79,6 +79,8 @@ function setBusy(active) {
     const hero = root.querySelector('.hero');
     if (hero && !status.isConnected) hero.after(status);
     root.querySelectorAll('button:not(:disabled), select:not(:disabled)').forEach((control) => { control.disabled = true; });
+    const confirmation = root.querySelector('[data-form="publish-results"] input[name="confirmPublish"]');
+    if (confirmation) confirmation.disabled = true;
     announcer.textContent = 'Đang xử lý…';
   }
 }
@@ -274,11 +276,17 @@ function feedbackFor(teamId) {
 }
 
 function updateResultControls() {
-  const { rows, reviewed, approvedTeamIds } = resultProgress(state.data, state.ui);
+  if (state.pending) return;
+  const { rows, reviewed, approvedTeamIds, complete } = resultProgress(state.data, state.ui);
   const progress = root.querySelector('#result-progress');
   if (progress) progress.textContent = `${reviewed} / ${rows.length} nhận xét đã duyệt`;
-  const publish = root.querySelector('[data-form="publish-results"] button[type="submit"]');
-  if (publish) publish.disabled = !rows.length || reviewed !== rows.length;
+  const publish = root.querySelector('[data-form="publish-results"]');
+  if (publish) {
+    const confirmation = publish.elements.confirmPublish;
+    confirmation.disabled = !complete;
+    if (!complete) confirmation.checked = false;
+    publish.querySelector('button[type="submit"]').disabled = !complete;
+  }
   for (const marker of root.querySelectorAll('[data-feedback-state]')) {
     const row = rows.find(({ teamId }) => teamId === marker.dataset.feedbackState);
     const edit = state.ui.feedback?.[row.teamId];
@@ -323,8 +331,7 @@ const formActions = {
     show(`Đã duyệt nhận xét cho ${teamName(state.session, teamId)}.`);
   },
   'publish-results': async (form) => {
-    const progress = resultProgress(state.data, state.ui);
-    if (progress.rows.length !== progress.reviewed) throw new Error('Hãy duyệt các thay đổi và cờ cảnh báo trước khi công bố.');
+    if (!resultProgress(state.data, state.ui).complete) throw new Error('Hãy duyệt các thay đổi và cờ cảnh báo trước khi công bố.');
     const selectedTeamIds = form.getAll('selectedTeamIds');
     await api('/api/results/publish', {
       topN: Number(form.get('topN')),
@@ -480,6 +487,7 @@ root.addEventListener('input', (event) => {
   }
   const inputKeys = { 'rubric-text': 'rubricText', 'video-url': 'videoUrl', 'prototype-url': 'prototypeUrl', judgement: 'judgement', rationale: 'rationale', 'tie-reason': 'tieReason' };
   if (inputKeys[input.id]) state.ui[inputKeys[input.id]] = input.value;
+  if (input.id === 'tie-reason') input.form.elements.confirmPublish.checked = false;
 });
 
 root.addEventListener('change', (event) => {
@@ -492,6 +500,7 @@ root.addEventListener('change', (event) => {
   }
   if (input.type === 'checkbox' && input.name === 'selectedTeamIds') {
     state.ui.tiedIds = [...root.querySelectorAll('input[type="checkbox"][name="selectedTeamIds"]:checked')].map((item) => item.value);
+    input.form.elements.confirmPublish.checked = false;
   }
   if (input.id === 'top-n' && input.checkValidity()) {
     state.ui.topN = Number(input.value);
