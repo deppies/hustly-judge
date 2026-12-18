@@ -126,7 +126,7 @@ export async function workflow(context, method, path, input) {
         'AI_GLOBAL_QUOTA', 'Demo đã đạt giới hạn AI trong ngày. Hãy thử lại vào ngày mai.', 429)
       if (runtime.ai?.reserveAttempt) await runtime.ai.reserveAttempt()
     }
-    if (input.mode === 'live') requireCondition(runtime.ai?.apiKey || isAiEnabled(), 'AI_UNAVAILABLE',
+    if (input.mode === 'live') requireCondition(isAiEnabled(runtime.ai), 'AI_UNAVAILABLE',
       'Môi trường này chưa cấu hình AI trực tiếp. Có thể thử với tệp mẫu.', 503)
     const generation = state.generation ?? 'original'
     return runAi(task, payload, {

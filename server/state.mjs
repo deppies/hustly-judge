@@ -32,7 +32,7 @@ export function publicSession(state, runtime = {}) {
     teams,
     rubric: currentRubric(state),
     notice: state.notice,
-    aiEnabled: Boolean(runtime.ai?.apiKey) || isAiEnabled()
+    aiEnabled: isAiEnabled(runtime.ai)
   }
 }
 

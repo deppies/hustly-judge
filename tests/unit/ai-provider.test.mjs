@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { validateAiOutput } from '../../server/ai.mjs';
+import { runAi, validateAiOutput } from '../../server/ai.mjs';
 import { createHandler } from '../../server/app.mjs';
 import { openStore } from '../../server/store.mjs';
 import { loadFixture } from '../../server/pdf.mjs';
@@ -48,6 +48,48 @@ const draftOutput = (evidence = []) => ({
   issues: [],
 });
 const completion = (content) => Response.json({ choices: [{ message: { content } }] });
+
+test('Gemini sends native structured requests and still checks citations against supplemental sources', async (t) => {
+  const input = {
+    criteria: [{ id: 'impact' }],
+    pages: [{ page: 1, text: 'The PDF describes the baseline.' }],
+    supplementalSources: { videoTranscript: 'The second pilot enrolled twelve teams.' },
+  };
+  const output = {
+    items: [{
+      criterionId: 'impact',
+      evidence: [{ page: null, source: 'videoTranscript', quote: input.supplementalSources.videoTranscript }],
+      gap: 'Cần nhóm đối chứng.', score: 4, reason: 'Mô tả thử nghiệm có số liệu.',
+    }],
+    flags: [],
+  };
+  const fetchGemini = t.mock.method(globalThis, 'fetch', (url, options) => {
+    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent');
+    assert.equal(options.headers['x-goog-api-key'], mockApiKey);
+    assert.equal(options.headers.authorization, undefined);
+    assert.equal(options.redirect, 'manual');
+    const request = JSON.parse(options.body);
+    assert.match(request.systemInstruction.parts[0].text, /do đội tự cung cấp/u);
+    assert.deepEqual(JSON.parse(request.contents[0].parts[0].text), input);
+    assert.equal(request.generationConfig.responseFormat.text.mimeType, 'APPLICATION_JSON');
+    assert.equal(request.generationConfig.responseFormat.text.schema.type, 'object');
+    return Response.json({
+      candidates: [{ content: { parts: [{ thought: true, text: 'ignored' }, { text: JSON.stringify(output) }] } }],
+      usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 4, thoughtsTokenCount: 2 },
+      modelVersion: 'gemini-test',
+    });
+  });
+  const options = { geminiKey: mockApiKey, geminiModel: 'gemini-test', reserveAttempt: () => {} };
+  const result = await runAi('assessment', input, { ...options, scope: 'gemini-citations-accepted' });
+  assert.deepEqual(result.items[0].evidence, [{ source: 'videoTranscript', quote: input.supplementalSources.videoTranscript }]);
+  assert.equal(result.meta.inputTokens, 10);
+  assert.equal(result.meta.outputTokens, 6);
+  output.items[0].evidence[0].source = 'prototypeText';
+  await assert.rejects(runAi('assessment', input, { ...options, scope: 'gemini-citations-rejected' }), { code: 'AI_CITATION' });
+  assert.equal(fetchGemini.mock.callCount(), 3);
+  const repaired = JSON.parse(fetchGemini.mock.calls[2].arguments[1].body);
+  assert.match(repaired.systemInstruction.parts[0].text, /không khớp với đúng nguồn/u);
+});
 
 async function expectFailure(api, response, status, code) {
   assert.equal(response.status, status);

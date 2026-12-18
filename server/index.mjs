@@ -27,7 +27,11 @@ const store = openStore()
 store.sweep()
 const sweepTimer = setInterval(() => store.sweep(), 15 * 60_000)
 sweepTimer.unref()
-const handle = createHandler(store)
+const clientOrigin = process.env.CLIENT_ORIGIN
+if (clientOrigin && (new URL(clientOrigin).origin !== clientOrigin || !clientOrigin.startsWith('https://'))) {
+  throw new Error('CLIENT_ORIGIN must be an HTTPS origin without a path or trailing slash.')
+}
+const handle = createHandler(store, { clientOrigin })
 
 function requestOrigin(req) {
   const forwarded = process.env.TRUST_PROXY === 'true' && req.headers['x-forwarded-proto'] === 'https'

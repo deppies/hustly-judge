@@ -97,7 +97,7 @@ export function createHandler(store, runtime = {}) {
     }
   }
 
-  return async function handle(request) {
+  async function handle(request, externalClient) {
     const url = new URL(request.url)
     const { method } = request
     const path = url.pathname
@@ -110,12 +110,12 @@ export function createHandler(store, runtime = {}) {
       if (method === 'POST') {
         const origin = request.headers.get('origin')
         const crossSite = request.headers.get('sec-fetch-site') === 'cross-site'
-        if (crossSite || (origin && origin !== url.origin)) {
+        if (!externalClient && (crossSite || (origin && origin !== url.origin))) {
           throw new AppError(403, 'INVALID_ORIGIN', 'Yêu cầu phải đến từ trang demo.')
         }
       }
 
-      let id = cookieId(request)
+      let id = externalClient ? /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get('authorization') ?? '')?.[1] : cookieId(request)
       let record = id ? await store.get(id) : null
       const headers = {}
       if (!record && method === 'GET' && path === '/api/session') {
@@ -123,7 +123,8 @@ export function createHandler(store, runtime = {}) {
         id = await store.create(state)
         record = { state, version: 0 }
         const secure = url.protocol === 'https:' ? '; Secure' : ''
-        headers['Set-Cookie'] = `${COOKIE}=${id}; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax${secure}`
+        if (externalClient) headers['X-Judge-Session'] = id
+        else headers['Set-Cookie'] = `${COOKIE}=${id}; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax${secure}`
       }
       if (!record) throw new AppError(409, 'SESSION_REQUIRED', 'Phiên chưa mở hoặc đã hết hạn. Hãy tải lại trang.')
       if (method === 'GET') {
@@ -175,5 +176,30 @@ export function createHandler(store, runtime = {}) {
       console.error('Judge API encountered an unexpected error', { method, area: path.split('/')[2] ?? 'root' })
       return json({ error: { code: 'INTERNAL_ERROR', message: 'Đã xảy ra lỗi. Hãy tải lại hoặc thử lại.' } }, 500)
     }
+  }
+
+  return async function respond(request) {
+    const origin = request.headers.get('origin')
+    const externalClient = Boolean(runtime.clientOrigin && origin === runtime.clientOrigin)
+    if (!externalClient) {
+      const response = await handle(request, false)
+      if (runtime.clientOrigin) response.headers.append('Vary', 'Origin')
+      return response
+    }
+    const corsHeaders = {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Expose-Headers': 'X-Judge-Session, Content-Disposition',
+      Vary: 'Origin',
+    }
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: {
+        ...corsHeaders,
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      } })
+    }
+    const response = await handle(request, true)
+    for (const [name, value] of Object.entries(corsHeaders)) response.headers.set(name, value)
+    return response
   }
 }

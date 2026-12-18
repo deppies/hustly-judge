@@ -18,7 +18,12 @@ export default {
     const route = new URL(request.url).pathname.replace(/\/$/u, '') || '/';
     if (route.startsWith('/api/')) {
       const store = edgeStore(env.DB);
-      const handler = createHandler(store, { ai: { apiKey: env.AI_API_KEY, model: env.AI_MODEL, dailyLimit: env.AI_DAILY_LIMIT } });
+      const handler = createHandler(store, {
+        ai: {
+          apiKey: env.AI_API_KEY, model: env.AI_MODEL,
+          geminiKey: env.GEMINI_API_KEY, geminiModel: env.GEMINI_MODEL, dailyLimit: env.AI_DAILY_LIMIT,
+        },
+      });
       return handler(request);
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Phương thức không hợp lệ.', { status: 405 });

@@ -3,6 +3,7 @@ import fixtureData from '../mock-data.json' with { type: 'json' };
 
 const PROMPT_VERSION = 'hustly-2026-v2';
 const DEFAULT_MODEL = 'gpt-4.1-mini';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const ENDPOINT = 'https://api.openai.com/v1/chat/completions';
 const cache = new Map();
 const pending = new Map();
@@ -31,6 +32,16 @@ const assessmentSchema = z.strictObject({
 });
 const supplementalAssessmentSchema = assessmentSchema.extend({
   items: z.array(z.strictObject({ ...assessmentItem, evidence: z.array(supplementalCitation).max(3) })).min(1).max(12),
+});
+// Gemini's constrained decoder can reject nested unions within evidence lists.
+// The original schema still validates each source and page pair after generation.
+const geminiSupplementalAssessmentSchema = assessmentSchema.extend({
+  items: z.array(z.strictObject({
+    ...assessmentItem,
+    evidence: z.array(z.strictObject({
+      page: z.number().int().nullable(), source: z.string().nullable(), quote: z.string(),
+    })),
+  })).min(1).max(12),
 });
 const tasks = {
   rubric: {
@@ -62,8 +73,23 @@ function problem(status, code, message) {
   return Object.assign(new Error(message), { status, code });
 }
 
-export function isAiEnabled() {
-  return Boolean(process.env.AI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim());
+function providerConfig({ apiKey, model, geminiKey, geminiModel } = {}) {
+  const configuredGeminiKey = geminiKey?.trim() || process.env.GEMINI_API_KEY?.trim();
+  if (configuredGeminiKey) {
+    return {
+      providerName: 'gemini', apiKey: configuredGeminiKey,
+      model: geminiModel?.trim() || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
+    };
+  }
+  return {
+    providerName: 'openai',
+    apiKey: apiKey?.trim() || process.env.AI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim(),
+    model: model?.trim() || process.env.AI_MODEL?.trim() || DEFAULT_MODEL,
+  };
+}
+
+export function isAiEnabled(config) {
+  return Boolean(providerConfig(config).apiKey);
 }
 
 const normalized = (value) => value.normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -203,17 +229,39 @@ function reserve(scope) {
   sessionUsage.set(scope, used + 1);
 }
 
-async function provider(task, input, { model, apiKey, scope, reserveAttempt }) {
+async function provider(task, input, { providerName, model, apiKey, scope, reserveAttempt }) {
   const schema = schemaFor(task, input);
   const { instruction } = tasks[task];
   const instructions = [system, instruction];
   if (schema === supplementalAssessmentSchema) instructions.push(supplementalInstruction);
-  const json = z.toJSONSchema(schema);
+  const gemini = providerName === 'gemini';
+  if (gemini && task !== 'feedback') {
+    instructions.push('Giữ nguyên ngôn ngữ gốc trong quote. Sao chép một đoạn ngắn liên tiếp bằng đúng chữ và dấu câu của nguồn. Chỉ các phần nhận xét dùng tiếng Việt. Nếu không tìm thấy đoạn trích nguyên văn, bỏ trích dẫn đó.');
+  }
+  const generationSchema = gemini && schema === supplementalAssessmentSchema ? geminiSupplementalAssessmentSchema : schema;
+  const json = z.toJSONSchema(generationSchema);
   delete json.$schema;
+  const endpoint = gemini
+    ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
+    : ENDPOINT;
+  const headers = {
+    'content-type': 'application/json',
+    ...(gemini ? { 'x-goog-api-key': apiKey } : { authorization: `Bearer ${apiKey}` }),
+  };
+  const prompt = instructions.join('\n\n');
+  const serializedInput = JSON.stringify(input);
   const started = Date.now();
-  const body = JSON.stringify({
+  const geminiBody = (systemText) => JSON.stringify({
+    systemInstruction: { parts: [{ text: systemText }] },
+    contents: [{ role: 'user', parts: [{ text: serializedInput }] }],
+    generationConfig: {
+      temperature: 0, maxOutputTokens: 4500,
+      responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: json } },
+    },
+  });
+  let body = gemini ? geminiBody(prompt) : JSON.stringify({
     model, store: false, temperature: 0, max_completion_tokens: 4500,
-    messages: [{ role: 'system', content: instructions.join('\n\n') }, { role: 'user', content: JSON.stringify(input) }],
+    messages: [{ role: 'system', content: prompt }, { role: 'user', content: serializedInput }],
     response_format: { type: 'json_schema', json_schema: { name: `hustly_${task}`, strict: true, schema: json } },
   });
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -221,8 +269,8 @@ async function provider(task, input, { model, apiKey, scope, reserveAttempt }) {
     else reserve(scope);
     let result, responseText;
     try {
-      result = await fetch(ENDPOINT, {
-        method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+      result = await fetch(endpoint, {
+        method: 'POST', headers,
         // Workers on older compatibility dates reject the 'error' option before fetching.
         body, signal: AbortSignal.timeout(35_000), redirect: 'manual',
       });
@@ -234,20 +282,34 @@ async function provider(task, input, { model, apiKey, scope, reserveAttempt }) {
     if (!result.ok) {
       await result.body?.cancel();
       if (!attempt && (result.status === 429 || result.status >= 500)) { await delay(350); continue; }
+      console.warn(JSON.stringify({ event: 'hustly-ai-provider-error', provider: providerName, task, status: result.status }));
       throw problem(503, 'AI_PROVIDER', 'Dịch vụ AI hiện chưa trả được kết quả. Hãy thử lại sau.');
     }
     let answer, value;
     try {
       answer = JSON.parse(responseText);
-      value = JSON.parse(answer.choices?.[0]?.message?.content);
+      const content = gemini
+        ? answer.candidates?.[0]?.content?.parts?.filter(part => !part.thought).map(part => part.text ?? '').join('')
+        : answer.choices?.[0]?.message?.content;
+      value = JSON.parse(content);
     } catch {
       throw problem(502, 'AI_SCHEMA', 'AI không trả về JSON có thể đọc được. Hãy thử lại.');
     }
-    const data = validateAiOutput(task, value, input);
-    const inputTokens = answer.usage?.prompt_tokens ?? 0;
-    const outputTokens = answer.usage?.completion_tokens ?? 0;
+    let data;
+    try {
+      data = validateAiOutput(task, value, input);
+    } catch (error) {
+      if (!gemini || attempt || error.code !== 'AI_CITATION') throw error;
+      const correction = 'Một câu trích đã không khớp với đúng nguồn. Hãy tạo lại kết quả và chỉ trích cụm ngắn có thể sao chép chính xác từ đúng nguồn. Khi không chắc, bỏ câu trích đó và giữ nhận xét phù hợp.';
+      body = geminiBody(`${prompt}\n\n${correction}`);
+      continue;
+    }
+    const inputTokens = (gemini ? answer.usageMetadata?.promptTokenCount : answer.usage?.prompt_tokens) ?? 0;
+    const outputTokens = gemini
+      ? (answer.usageMetadata?.candidatesTokenCount ?? 0) + (answer.usageMetadata?.thoughtsTokenCount ?? 0)
+      : answer.usage?.completion_tokens ?? 0;
     const cachedTokens = answer.usage?.prompt_tokens_details?.cached_tokens ?? 0;
-    const modelVersion = answer.model ?? model;
+    const modelVersion = (gemini ? answer.modelVersion : answer.model) ?? model;
     const meta = { model: modelVersion, durationMs: Date.now() - started, inputTokens, outputTokens, cached: false };
     if (modelVersion === DEFAULT_MODEL || modelVersion === 'gpt-4.1-mini-2025-04-14') {
       meta.estimatedUsd = ((inputTokens - cachedTokens) * 0.4 + cachedTokens * 0.1 + outputTokens * 1.6) / 1_000_000;
@@ -279,18 +341,19 @@ async function coordinatedProvider(sharedCache, key, generate) {
   }
 }
 
-export async function runAi(task, input, { scope = 'demo', mode = 'live', fixtureId, apiKey: configuredKey, model: configuredModel, reserveAttempt, sharedCache } = {}) {
+export async function runAi(task, input, options = {}) {
+  const { scope = 'demo', mode = 'live', fixtureId, reserveAttempt, sharedCache } = options;
   if (!tasks[task] || (mode !== 'live' && mode !== 'sample')) throw problem(400, 'AI_TASK', 'Tác vụ AI không hợp lệ.');
   if (mode === 'sample') return { ...sampleOutput(task, input, fixtureId), mode };
-  const apiKey = configuredKey || process.env.AI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) throw problem(503, 'AI_UNCONFIGURED', 'AI thật chưa được cấu hình trên máy chủ. Có thể dùng đúng dữ liệu mẫu để thử luồng demo.');
-  const model = configuredModel || process.env.AI_MODEL?.trim() || DEFAULT_MODEL;
+  const config = providerConfig(options);
+  if (!config.apiKey) throw problem(503, 'AI_UNCONFIGURED', 'AI thật chưa được cấu hình trên máy chủ. Có thể dùng đúng dữ liệu mẫu để thử luồng demo.');
   const serialized = JSON.stringify(input);
   if (serialized.length > 85_000) throw problem(413, 'AI_INPUT_SIZE', 'Tài liệu vượt giới hạn nội dung cho một lượt phân tích.');
-  const parts = [scope, task, model, PROMPT_VERSION, serialized];
+  const parts = [scope, task, config.model, PROMPT_VERSION, serialized];
+  if (config.providerName === 'gemini') parts.unshift('gemini');
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(parts)));
   const key = Buffer.from(hash).toString('hex');
-  const generate = () => provider(task, input, { model, apiKey, scope: String(scope).split('/')[0], reserveAttempt });
+  const generate = () => provider(task, input, { ...config, scope: String(scope).split('/')[0], reserveAttempt });
   if (sharedCache) return coordinatedProvider(sharedCache, key, generate);
   const remembered = cache.get(key);
   if (remembered && remembered.expires > Date.now()) return fromCache(remembered.result);

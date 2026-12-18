@@ -1,5 +1,6 @@
 import { badge, button, empty, escape, routes, shell, supplementalSourceLabels, teamName } from './components.js';
 import { canOpen, draftsScreen, judgeScreen, resultProgress, resultScreen, roleRequired, rubricScreen, submissionScreen, triageScreen } from './screens.js';
+import { apiOrigin, routePath, routeUrl } from './hosting.js';
 
 const root = document.querySelector('#app');
 const announcer = document.querySelector('#announce');
@@ -18,12 +19,13 @@ const readRoutes = {
   '/ket-qua': '/api/results',
 };
 const maxFileBytes = 2 * 1024 * 1024;
+const sessionStorageKey = `hustly-judge-session:${apiOrigin}`;
 const state = { session: null, route: currentRoute(), data: null, ui: {}, files: {}, pending: false, alert: null };
 let queuedNavigation;
 let queuedPop = false;
 
 function currentRoute() {
-  return routes.find(({ path }) => path === location.pathname) || routes[1];
+  return routes.find(({ path }) => path === routePath(location.pathname)) || routes[1];
 }
 
 function show(message, tone = 'success') {
@@ -31,8 +33,12 @@ function show(message, tone = 'success') {
   announcer.textContent = message;
 }
 
-async function api(path, body) {
-  const options = { headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' };
+async function apiRequest(path, body, accept = 'application/json') {
+  const options = { headers: { Accept: accept }, credentials: apiOrigin ? 'omit' : 'same-origin', cache: 'no-store' };
+  if (apiOrigin) {
+    const session = sessionStorage.getItem(sessionStorageKey);
+    if (session) options.headers.Authorization = `Bearer ${session}`;
+  }
   if (body !== undefined) {
     options.method = 'POST';
     options.headers['Content-Type'] = 'application/json';
@@ -40,15 +46,36 @@ async function api(path, body) {
   }
   let response;
   try {
-    response = await fetch(path, options);
+    response = await fetch(`${apiOrigin}${path}`, options);
   } catch {
     throw new Error('Không kết nối được máy chủ. Vui lòng thử lại.');
   }
+  const session = response.headers.get('X-Judge-Session');
+  if (apiOrigin && /^[0-9a-f]{64}$/.test(session ?? '')) sessionStorage.setItem(sessionStorageKey, session);
+  return response;
+}
+
+async function api(path, body) {
+  const response = await apiRequest(path, body);
   const result = await response.json().catch(() => null);
   if (!response.ok || !result || !Object.hasOwn(result, 'data')) {
     throw new Error(result?.error?.message || `Không thể hoàn tất thao tác (${response.status}).`);
   }
   return result.data;
+}
+
+async function downloadPdf(path) {
+  const response = await apiRequest(path, undefined, 'application/pdf');
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    throw new Error(result?.error?.message || 'Không tải được PDF. Hãy thử lại.');
+  }
+  const filename = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get('Content-Disposition') || '')?.[1];
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(await response.blob());
+  link.download = filename ? decodeURIComponent(filename) : 'memo.pdf';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1_000);
 }
 
 function render() {
@@ -153,15 +180,16 @@ function clearInputs() {
 
 async function navigate(destination, { chooseRole = true, method = 'pushState' } = {}) {
   const url = new URL(destination, location.origin);
-  const target = routes.find(({ path }) => path === url.pathname) || routes[1];
+  const target = routes.find(({ path }) => path === routePath(url.pathname)) || routes[1];
   const actor = state.session?.actor;
   if (chooseRole && actor && !canOpen(actor, target)) {
     state.session.actor = await api('/api/actor', { role: target.role });
   }
   if (state.route !== target) clearInputs();
   state.route = target;
-  if (`${location.pathname}${location.search}` !== `${target.path}${url.search}`) {
-    history[method](null, '', `${target.path}${url.search}`);
+  const href = routeUrl(`${target.path}${url.search}`);
+  if (`${location.pathname}${location.search}` !== href) {
+    history[method](null, '', href);
   }
   await reload();
 }
@@ -426,6 +454,7 @@ const localActions = {
 };
 
 const remoteActions = {
+  'download-pdf': downloadPdf,
   reload,
   'change-role': (role) => changeActor({ role }),
   reset: async (preset) => {
@@ -569,5 +598,5 @@ function onPop() {
 }
 window.addEventListener('popstate', onPop);
 
-if (location.pathname === '/') history.replaceState(null, '', routes[1].path);
+if (routePath(location.pathname) === '/') history.replaceState(null, '', routeUrl(routes[1].path));
 execute(reload);

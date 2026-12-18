@@ -48,6 +48,16 @@ Nếu trình diễn liên tục trong một phiên, giữ **Đi hết luồng t�
 
 ## Kiểm tra và triển khai
 
+### GitHub Pages và Render
+
+1. Trên Render, tạo Web Service từ repo `deppies/hustly-judge` và nhánh `feat/hustly-judge-demo`. Có thể dùng `render.yaml` hoặc chọn Node 24, chạy `npm ci --omit=dev` khi build và `npm start` khi khởi động. Dùng `HOST=0.0.0.0`, `TRUST_PROXY=true` và `CLIENT_ORIGIN=https://deppies.github.io` (gốc URL, không kèm `/hustly-judge`). Kiểm tra `/api/health` trên URL của Render.
+2. Trong Render **Environment**, lưu một khóa `GEMINI_API_KEY` từ dự án Google đã chọn. Khóa chỉ cần ở backend. Website tĩnh chỉ cần địa chỉ API công khai.
+3. Trên GitHub vào **Settings → Pages**, chọn **GitHub Actions** làm nguồn. Trong **Settings → Secrets and variables → Actions → Variables**, thêm `RENDER_API_ORIGIN` với URL `https://<service>.onrender.com` của bước 1, không có dấu `/` ở cuối. Chạy workflow **Deploy Hustly Judge frontend** cho nhánh trên. Địa chỉ frontend dự kiến là `https://deppies.github.io/hustly-judge/`.
+
+GitHub Pages ghi nhớ mã phiên demo trong tab hiện tại. Khi tải lại trang hoặc chuyển giữa sáu màn hình, tab vẫn dùng cùng phiên. Mở tab độc lập để kiểm thử phiên khác. Bản demo dùng SQLite trên ổ cục bộ của Render. Với gói miễn phí, dữ liệu có thể mất khi dịch vụ ngủ, khởi động lại hoặc triển khai lại. Muốn giữ dữ liệu qua các lần đó, cần ổ lưu trữ bền và `DATA_DIR` trỏ vào thư mục được gắn.
+
+### Kiểm tra cục bộ và deploy Workers
+
 ```sh
 npm ci
 npm run lint

@@ -1,3 +1,5 @@
+import { apiOrigin, routeUrl } from './hosting.js';
+
 export const roles = {
   organizer: 'Ban tổ chức',
   team: 'Thí sinh',
@@ -77,10 +79,11 @@ export function source(mode, meta) {
 }
 
 export function fixtureLink(id, label = 'Tải PDF mẫu') {
-  return `<a href="/api/fixtures/${encodeURIComponent(id)}" class="small" download>${escape(label)}</a>`;
+  return `<a href="${escape(apiOrigin)}/api/fixtures/${encodeURIComponent(id)}" class="small" download>${escape(label)}</a>`;
 }
 
 export function openPdf(href, label = 'Mở PDF') {
+  if (apiOrigin) return button(label, 'download-pdf', { value: href, tone: 'secondary', compact: true });
   return `<a class="btn secondary compact" href="${escape(href)}" target="_blank" rel="noopener">${escape(label)}</a>`;
 }
 
@@ -113,7 +116,7 @@ export function criterionName(criteria, id) {
 }
 
 export function routeLink(path, label, tone = 'secondary') {
-  return `<a class="btn ${tone}" href="${escape(path)}" data-route>${escape(label)}</a>`;
+  return `<a class="btn ${tone}" href="${escape(routeUrl(path))}" data-route>${escape(label)}</a>`;
 }
 
 export function hero(session, route, title = route.title || route.name, description = route.description) {
@@ -122,7 +125,7 @@ export function hero(session, route, title = route.title || route.name, descript
 }
 
 export function shell(session, route, content, alert, pending) {
-  const steps = routes.map((step) => `<a class="nav-link" href="${step.path}" data-route${step === route ? ' aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${step.icon}</span>${escape(step.name)}</a>`).join('');
+  const steps = routes.map((step) => `<a class="nav-link" href="${routeUrl(step.path)}" data-route${step === route ? ' aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${step.icon}</span>${escape(step.name)}</a>`).join('');
   const controls = session ? `<div class="top-controls">
     <label class="visually-hidden" for="role-select">Vai demo</label><select id="role-select" data-select="role"${pending ? ' disabled' : ''}>${Object.entries(roles).map(([id, name]) => selectOption(id, name, session.actor.role)).join('')}</select>
     ${session.actor.role === 'team' ? `<label class="visually-hidden" for="team-select">Đội demo</label><select id="team-select" data-select="teamId"${pending ? ' disabled' : ''}>${session.teams.map(({ id, name }) => selectOption(id, name, session.actor.teamId)).join('')}</select>` : ''}
@@ -133,7 +136,7 @@ export function shell(session, route, content, alert, pending) {
   const back = index > 0 ? routeLink(routes[index - 1].path, `‹ ${routes[index - 1].name}`) : '<span></span>';
   const next = index < routes.length - 1 ? routeLink(routes[index + 1].path, `${routes[index + 1].name} ›`) : '';
   return `<div class="shell">
-    <aside class="rail"><a class="brand" data-route href="/soat-bai"><span class="brand-mark" aria-hidden="true">◆</span><span>Hustly <em>Judge</em></span></a><p class="rail-label">Nộp bài & chấm thi</p>
+    <aside class="rail"><a class="brand" data-route href="${routeUrl('/soat-bai')}"><span class="brand-mark" aria-hidden="true">◆</span><span>Hustly <em>Judge</em></span></a><p class="rail-label">Nộp bài & chấm thi</p>
       <nav class="side-nav" aria-label="Các bước cuộc thi">${steps}</nav><p class="rail-note"><b>Bản demo độc lập</b><span>Không kết nối Hustlyspace</span></p></aside>
     <div class="workspace"><div class="topbar"><div class="crumb"><span>Cuộc thi</span><span aria-hidden="true">/</span><strong>${escape(route.name)}</strong></div>${controls}
       <label class="mobile-nav"><span class="visually-hidden">Các bước cuộc thi</span><select data-select="route">${routes.map(({ path, name }) => selectOption(path, name, route.path)).join('')}</select></label></div>
