@@ -122,6 +122,23 @@ test('the API rejects and does not persist a generated score or rank prediction'
   assert.equal(provider.mock.callCount(), 1);
 });
 
+test('the API rejects and does not persist labeled outcomes or a predicted runner-up', async (t) => {
+  const opinions = ['Dự đoán: Giải nhất.', 'Xác suất: 80%.', 'Xếp hạng: Top 3.', 'Đội có thể về nhì.'];
+  const provider = mockProvider(t, () => {
+    const result = draftOutput();
+    result.items[0].suggestion = opinions.shift();
+    return completion(JSON.stringify(result));
+  });
+  const api = await makeSession(t);
+
+  for (const opinion of [...opinions]) {
+    const response = await draft(api);
+    assert.equal(response.status, 502, opinion);
+    await expectFailure(api, response, 502, 'AI_DRAFT_SCORE');
+  }
+  assert.equal(provider.mock.callCount(), 4);
+});
+
 test('generated gaps, questions, suggestions and issue notes cannot carry judging outcomes', () => {
   const input = { criteria: demo.criteria, pages: [] };
   const cases = [
@@ -134,6 +151,16 @@ test('generated gaps, questions, suggestions and issue notes cannot carry judgin
     ['gap', 'Xếp hạng dự kiến: thứ hai.'],
     ['question', 'This submission would get four out of five.'],
     ['suggestion', 'The team will win first prize.'],
+    ['suggestion', 'Chấm 4/5.'],
+    ['gap', 'Giải dự kiến – Á quân.'],
+    ['issues', 'Khả năng giành giải khoảng 80%.'],
+    ['gap', 'Khả năng về nhì – 80%.'],
+    ['gap', 'Điểm gợi ý = bốn trên năm.'],
+    ['question', 'Liệu bài này có thể đứng nhất không?'],
+    ['gap', 'Dự kiến đứng hạng nhì.'],
+    ['suggestion', 'Đội sẽ xếp thứ ba.'],
+    ['suggestion', 'Đội có lẽ là á quân.'],
+    ['gap', 'Dự đoán – Quán quân.'],
   ];
   for (const [field, opinion] of cases) {
     const result = draftOutput();
@@ -150,6 +177,8 @@ test('the API preserves pilot ratios, numerical measurements and rubric coaching
   result.items[0].question = 'Nhóm đo xác suất lỗi ra sao khi 4 trên 5 người cùng dùng bộ lọc?';
   result.items[0].suggestion = 'Để đáp ứng mô tả mức 5 của rubric, hãy thử trên ít nhất hai nhóm độc lập. Nêu 3 điểm cần kiểm tra.';
   result.items[1].gap = 'Tỷ lệ hoàn thành đạt 4/5 lượt thử. Chênh lệch đạt 2 điểm phần trăm.';
+  result.items[1].question = 'Xác suất lỗi: 20% ở mẫu hiện tại. Có thể chạy lại phép thử khi đội về ba giờ chiều không?';
+  result.items[1].suggestion = 'Chấm 4/5 hồ sơ trong thử nghiệm đối chứng, rồi báo cáo tỷ lệ lỗi.';
   result.issues.push('Bổ sung cách xếp hạng các phương án trong thử nghiệm.');
   const provider = mockProvider(t, () => completion(JSON.stringify(result)));
   t.mock.method(console, 'info', () => {});

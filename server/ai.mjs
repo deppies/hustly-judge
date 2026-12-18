@@ -61,32 +61,36 @@ const digitWord = '(?:không|một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín)'
 const judgeNumber = String.raw`(?:\d+(?:[.,]\d+)?|một trăm|(?:mười|(?:hai|ba|bốn|năm|sáu|bảy|tám|chín) mươi)(?: (?:mốt|hai|ba|bốn|tư|lăm|sáu|bảy|tám|chín))?|${digitWord}(?: phẩy ${digitWord})?|zero|one|two|three|four|five|six|seven|eight|nine|ten)`;
 const scoreFraction = String.raw`${judgeNumber}\s*(?:/|trên|out of)\s*(?:5|10|100|năm|mười|một trăm|five|ten|one hundred)`;
 const pointScore = String.raw`${judgeNumber}\s+(?:điểm|points?)`;
-const gradeEnd = String.raw`(?=\s*(?:$|[.,;:!?)]|không\s*\?|(?:cho|theo|và|hoặc|nếu|ở|với|khi)\s))`;
+const labelSeparator = String.raw`(?:\s*[:=：＝]\s*|\s+[-–—]\s+)`;
+const gradeEnd = String.raw`(?=${labelSeparator}|\s*(?:$|[.,;!?)]|không\s*\?|(?:cho|theo|và|hoặc|nếu|ở|với|khi|là|khoảng|xấp xỉ)\s))`;
 const entry = '(?:bài(?: dự thi| nộp| này| của (?:đội|bạn))?|đội(?: thi| này| của bạn| [a-d])?|memo|tiêu chí này|phần này|(?:this|the|your) (?:submission|entry|team|memo))';
-const forecast = '(?:sẽ|có thể|có khả năng|nhiều khả năng|chắc chắn|dự đoán|dự kiến|will|would|could|likely to)';
-const rank = String.raw`(?:đầu bảng|(?:hạng|thứ)\s+(?:nhất|nhì|${judgeNumber}))`;
+const forecast = '(?:sẽ|có thể|có khả năng|nhiều khả năng|có lẽ|chắc chắn|dự đoán|dự kiến|will|would|could|likely to)';
+const rank = String.raw`(?:đầu bảng|nhất|nhì|ba|(?:hạng|thứ|vị trí)\s+(?:số\s+)?(?:nhất|nhì|${judgeNumber}))`;
+const award = '(?:giải(?: nhất| nhì| ba| thưởng| khuyến khích)?|quán quân|á quân|vô địch)';
 const placement = `(?:${[
-  `(?:đứng|xếp|về)(?: được)? ${rank}`,
+  `(?:đứng|xếp|về)(?: được)? ${rank}${gradeEnd}`,
   String.raw`(?:lọt|vào|nằm trong) (?:top(?:\s+${judgeNumber}| đầu)?|(?:vòng )?chung kết|vòng tiếp theo)`,
-  '(?:giành|đoạt|ẵm) (?:được )?giải(?: nhất| nhì| ba| thưởng)?',
-  'vô địch|thắng cuộc',
+  `(?:(?:giành|đoạt|ẵm|nhận|đạt|được trao|là|trở thành) (?:được )?)?${award}${gradeEnd}`,
+  'thắng cuộc',
   'win (?:first |second |third )?(?:prize|the competition)',
   '(?:rank|place|finish) (?:first|second|third)',
 ].join('|')})`;
 const entryModifiers = String.raw`(?:\s+(?:hiện(?: tại)?|chỉ|${forecast})){0,4}`;
 const chance = '(?:xác suất|cơ hội|khả năng)';
 const scoreLabel = '(?:điểm(?: số| chấm| gợi ý| dự kiến| dự đoán)?|tổng điểm|dự đoán điểm|score|rating)';
+const outcomeLabel = '(?:điểm (?:số|chấm|gợi ý|dự kiến|dự đoán)|tổng điểm|xác suất|(?:xếp hạng|thứ hạng)(?: dự kiến| dự đoán| gợi ý)?|(?:dự đoán|dự báo)(?: giải(?: thưởng)?| kết quả| thứ hạng)?|lọt top|(?:giải(?: thưởng)?|kết quả) (?:dự kiến|dự đoán|gợi ý))';
 const draftJudgingOutcomes = [
   String.raw`^(?:${scoreFraction}|${pointScore})[.!?]?$`,
-  String.raw`${scoreLabel}\s*(?:[:=]\s*|(?:là|khoảng)\s+)${judgeNumber}(?![\p{L}\p{N}_])`,
+  `${outcomeLabel}${labelSeparator}`,
+  String.raw`${scoreLabel}(?:${labelSeparator}|\s+(?:là|khoảng)\s+)${judgeNumber}(?![\p{L}\p{N}_])`,
   String.raw`(?:đạt|được|nhận|chấm|cho|scores?|gets?|earns?)\s+${pointScore}${gradeEnd}`,
+  String.raw`(?:chấm|cho(?: điểm)?|rate|score)\s+${scoreFraction}(?:\s+(?:điểm|points?))?${gradeEnd}`,
   String.raw`${entry}${entryModifiers}\s+(?:đạt|được|nhận|chấm|có|gets?|scores?|earns?)\s+${scoreFraction}(?:\s+(?:điểm|points?))?${gradeEnd}`,
   String.raw`(?:chỉ (?:đủ|đạt)|xứng đáng|tương đương|được chấm|${entry}${entryModifiers}\s+(?:đủ|đạt))\s+(?:ở\s+)?mức\s+(?:[1-5]|một|hai|ba|bốn|năm)${gradeEnd}`,
   String.raw`${forecast}\s+${placement}`,
   String.raw`${entry}\s+(?:được\s+)?${placement}${gradeEnd}`,
-  String.raw`xếp hạng(?: dự kiến| dự đoán| gợi ý)?\s*[:=]\s*(?:${rank}|${judgeNumber})`,
   String.raw`${judgeNumber}\s*%\s+${chance}\s+${placement}`,
-  String.raw`${chance}\s+${placement}\s*(?:[:=]\s*|là\s+)${judgeNumber}\s*%`,
+  String.raw`${chance}\s+${placement}(?:${labelSeparator}|\s+(?:là|khoảng|xấp xỉ)\s+)${judgeNumber}\s*%`,
 ].map((pattern) => new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:${pattern})`, 'iu'));
 
 export function validateAiOutput(task, output, input) {
