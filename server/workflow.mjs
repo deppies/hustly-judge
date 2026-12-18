@@ -112,8 +112,10 @@ export async function workflow(context, method, path, input) {
     }
     if (input.mode === 'live') requireCondition(runtime.ai?.apiKey || isAiEnabled(), 'AI_UNAVAILABLE',
       'Môi trường này chưa cấu hình AI trực tiếp. Có thể thử với tệp mẫu.', 503)
+    const generation = state.generation ?? 'original'
     return runAi(task, payload, {
-      ...runtime.ai, scope: `${id}:${state.generation ?? 'original'}:${teamId}:${version ?? 'rubric'}`, mode: input.mode, fixtureId, reserveAttempt
+      ...runtime.ai, scope: `${id}:${generation}:${teamId}:${version ?? 'rubric'}`, mode: input.mode, fixtureId, reserveAttempt,
+      sharedCache: store.aiCache?.(id, generation)
     })
   }
 

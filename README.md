@@ -52,6 +52,8 @@ Hướng dẫn QA độc lập nằm trong [tests/qa](tests/qa/README.md). `type
 
 Deploy Cloudflare qua dự án Sites **Hustly Judge**. `npm run build` tạo Worker tại `dist/server/index.js`. Sites đọc `.openai/hosting.json`, áp migration từ `drizzle/`, và gắn D1 cho dữ liệu phiên. Dùng trình lưu phiên bản của Sites với archive và SHA đã QA, sau đó xuất bản lên audience `public`. Kiểm tra `/api/health`, toàn bộ route sâu và trình duyệt mới sau khi publish. Dữ liệu phiên hết hạn sau 24 giờ và được dọn khi tạo phiên tiếp theo. **Đặt lại phiên** xóa ngay dữ liệu cũ của phiên đó.
 
+Migration `0001_ai_operations.sql` thêm bảng theo dõi yêu cầu AI trên D1. Worker dùng chung cache kết quả đã xác thực trong một giờ. Nếu cùng yêu cầu đang chạy, hệ thống báo chờ để người dùng thử lại. Lượt đọc cache không tính vào hạn mức provider và reset của phiên xóa cache phiên đó.
+
 Để quay lại, triển khai lại version đã qua QA trong lịch sử Sites và kiểm tra khả năng tương thích với migration hiện tại. Migration đã áp dụng được giữ nguyên. Với host Node riêng, cài từ lockfile, chạy `npm start` sau reverse proxy HTTPS và mount `DATA_DIR` bền vững. Quay lại commit trước bằng một bản triển khai mới trên host.
 
 Xem [hợp đồng sáu màn hình](SPEC.md) và [mô tả bốn tác vụ AI](ai-prompts.md). Ước lượng mặc định của AI dùng mức giá model `gpt-4.1-mini` từ [bảng giá OpenAI](https://platform.openai.com/pricing/). Latency và token được ghi sau mỗi lượt thật, chỉ với metadata kỹ thuật.

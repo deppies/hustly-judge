@@ -64,6 +64,7 @@ test('edge session storage saves a private chunked PDF atomically and blocks a s
   const sqlite = new DatabaseSync(':memory:');
   t.after(() => sqlite.close());
   sqlite.exec(await readFile(new URL('../../drizzle/0000_demo.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL('../../drizzle/0001_ai_operations.sql', import.meta.url), 'utf8'));
   const d1 = {
     prepare(query) {
       return { bind(...args) {

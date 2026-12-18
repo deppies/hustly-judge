@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import fixtureData from '../mock-data.json' with { type: 'json' };
 
-const PROMPT_VERSION = 'hustly-2026-v1';
+const PROMPT_VERSION = 'hustly-2026-v2';
 const DEFAULT_MODEL = 'gpt-4.1-mini';
 const ENDPOINT = 'https://api.openai.com/v1/chat/completions';
 const cache = new Map();
@@ -195,7 +195,8 @@ async function provider(task, input, { model, apiKey, scope, reserveAttempt }) {
     try {
       result = await fetch(ENDPOINT, {
         method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-        body, signal: AbortSignal.timeout(35_000), redirect: 'error',
+        // Workers on older compatibility dates reject the 'error' option before fetching.
+        body, signal: AbortSignal.timeout(35_000), redirect: 'manual',
       });
       if (result.ok) responseText = await result.text();
     } catch {
@@ -229,7 +230,28 @@ async function provider(task, input, { model, apiKey, scope, reserveAttempt }) {
   throw problem(503, 'AI_PROVIDER', 'Dịch vụ AI hiện chưa trả được kết quả.');
 }
 
-export async function runAi(task, input, { scope = 'demo', mode = 'live', fixtureId, apiKey: configuredKey, model: configuredModel, reserveAttempt } = {}) {
+function fromCache(result) {
+  return { ...result, meta: { ...result.meta, cached: true } };
+}
+
+async function coordinatedProvider(sharedCache, key, generate) {
+  const operation = await sharedCache.claim(key);
+  if (operation.status === 'cached') return fromCache(operation.result);
+  if (operation.status === 'running') {
+    throw problem(409, 'AI_IN_PROGRESS', 'AI đang xử lý cùng yêu cầu. Vui lòng thử lại sau.');
+  }
+  try {
+    const result = await generate();
+    await sharedCache.complete(key, operation.token, result);
+    return result;
+  } catch (error) {
+    // A failed release still expires; it must not mask the original error.
+    await sharedCache.release(key, operation.token).catch(() => {});
+    throw error;
+  }
+}
+
+export async function runAi(task, input, { scope = 'demo', mode = 'live', fixtureId, apiKey: configuredKey, model: configuredModel, reserveAttempt, sharedCache } = {}) {
   if (!tasks[task] || (mode !== 'live' && mode !== 'sample')) throw problem(400, 'AI_TASK', 'Tác vụ AI không hợp lệ.');
   if (mode === 'sample') return { ...sampleOutput(task, input, fixtureId), mode };
   const apiKey = configuredKey || process.env.AI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim();
@@ -237,12 +259,15 @@ export async function runAi(task, input, { scope = 'demo', mode = 'live', fixtur
   const model = configuredModel || process.env.AI_MODEL?.trim() || DEFAULT_MODEL;
   const serialized = JSON.stringify(input);
   if (serialized.length > 85_000) throw problem(413, 'AI_INPUT_SIZE', 'Tài liệu vượt giới hạn nội dung cho một lượt phân tích.');
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(serialized));
-  const key = `${scope}:${task}:${model}:${PROMPT_VERSION}:${Buffer.from(hash).toString('hex')}`;
+  const parts = [scope, task, model, PROMPT_VERSION, serialized];
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(parts)));
+  const key = Buffer.from(hash).toString('hex');
+  const generate = () => provider(task, input, { model, apiKey, scope: String(scope).split('/')[0], reserveAttempt });
+  if (sharedCache) return coordinatedProvider(sharedCache, key, generate);
   const remembered = cache.get(key);
-  if (remembered && remembered.expires > Date.now()) return { ...remembered.result, meta: { ...remembered.result.meta, cached: true } };
+  if (remembered && remembered.expires > Date.now()) return fromCache(remembered.result);
   if (pending.has(key)) return pending.get(key);
-  const promise = provider(task, input, { model, apiKey, scope: String(scope).split('/')[0], reserveAttempt });
+  const promise = generate();
   pending.set(key, promise);
   try {
     const result = await promise;
