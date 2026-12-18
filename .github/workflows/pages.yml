@@ -16,7 +16,6 @@ concurrency:
 
 jobs:
   deploy:
-    if: ${{ vars.RENDER_API_ORIGIN != '' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -29,7 +28,7 @@ jobs:
       - uses: actions/configure-pages@v5
       - run: node scripts/build-pages.mjs
         env:
-          RENDER_API_ORIGIN: ${{ vars.RENDER_API_ORIGIN }}
+          RENDER_API_ORIGIN: ${{ vars.RENDER_API_ORIGIN || 'https://hustly-judge-api.onrender.com' }}
           PAGES_BASE_PATH: /${{ github.event.repository.name }}
       - uses: actions/upload-pages-artifact@v3
         with:
