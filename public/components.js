@@ -84,8 +84,20 @@ export function openPdf(href, label = 'Mở PDF') {
   return `<a class="btn secondary compact" href="${escape(href)}" target="_blank" rel="noopener">${escape(label)}</a>`;
 }
 
+export const supplementalSourceLabels = {
+  videoTranscript: 'Bản chép lời video',
+  prototypeText: 'Mô tả prototype',
+};
+
+export const supplementalSourceLimit = 4000;
+
 export function citations(values = [], target = '') {
-  return values.map(({ page, quote }) => `<div class="stack"><blockquote>${escape(quote)}</blockquote>${target ? button(`Đến đoạn trích trang ${page}`, 'citation', { tone: 'ghost', compact: true, value: JSON.stringify({ page, quote, target }) }) : badge(`Trang ${page}`)}</div>`).join('');
+  return values.map(({ page, source, quote }) => {
+    const label = source ? supplementalSourceLabels[source] : `Trang ${page}`;
+    const actionLabel = source ? `Xem nguồn ${label}` : `Đến đoạn trích trang ${page}`;
+    const value = JSON.stringify({ target, key: source ?? page, quote });
+    return `<div class="stack"><blockquote>${escape(quote)}</blockquote>${target ? button(actionLabel, 'citation', { tone: 'ghost', compact: true, value }) : badge(label)}</div>`;
+  }).join('');
 }
 
 export function flags(values = []) {
@@ -141,6 +153,16 @@ export function shell(session, route, content, alert, pending) {
     </form></dialog>`;
 }
 
+function evidenceExcerpt(title, text, target, key) {
+  return `<article class="memo-page" id="${escape(`${target}-${key}`)}" tabindex="-1"><h3>${escape(title)}</h3><div data-memo-body>${escape(text)}</div></article>`;
+}
+
 export function documentPages(pages = [], target) {
-  return pages.map(({ page, text }) => `<article class="memo-page" id="${escape(target)}-${page}" data-memo-text="${escape(text)}" tabindex="-1"><h3>Trang ${page}</h3><div data-memo-body>${escape(text)}</div></article>`).join('');
+  return pages.map(({ page, text }) => evidenceExcerpt(`Trang ${page}`, text, target, page)).join('');
+}
+
+export function supplementalSources(sources, target) {
+  const excerpts = Object.entries(supplementalSourceLabels).map(([key, title]) =>
+    sources?.[key] ? evidenceExcerpt(title, sources[key], target, key) : '').join('');
+  return excerpts ? `<details><summary>Văn bản bổ sung do đội cung cấp</summary><div class="stack"><p class="small muted">Link video và prototype vẫn cần kiểm tra thủ công.</p>${excerpts}</div></details>` : '';
 }

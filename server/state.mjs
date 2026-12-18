@@ -128,7 +128,9 @@ export function submissionFlags(state, submission) {
     flags.push('Video: Cần kiểm tra thủ công')
   }
   flags.push('Prototype: Cần kiểm tra thủ công')
-  if (hasInstruction(text)) flags.push('Phát hiện nội dung có thể tác động AI')
+  if ([text, ...Object.values(submission.supplementalSources ?? {})].some(hasInstruction)) {
+    flags.push('Phát hiện nội dung có thể tác động AI')
+  }
   const similar = Object.values(state.submissions).some(other =>
     submission.id !== other.id && similarMemos(text, other.pages.map(page => page.text).join(' '))
   )
@@ -136,11 +138,11 @@ export function submissionFlags(state, submission) {
   return [...new Set(flags)]
 }
 
-export function exposeSubmission(state, submission, withPages = true) {
-  const { id, teamId, rubricVersion, receipt, submittedAt, name, pages, videoUrl, prototypeUrl } = submission
+export function exposeSubmission(state, submission, withContent = true) {
+  const { id, teamId, rubricVersion, receipt, submittedAt, name, pages, videoUrl, prototypeUrl, supplementalSources } = submission
   return {
     id, teamId, rubricVersion, receipt, submittedAt, name,
-    ...(withPages && { pages }),
+    ...(withContent && { pages, ...(supplementalSources && { supplementalSources }) }),
     videoUrl, prototypeUrl, flags: submissionFlags(state, submission)
   }
 }

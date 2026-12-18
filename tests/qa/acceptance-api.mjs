@@ -105,14 +105,19 @@ function assertLive(result, context) {
   }));
 }
 
-function assertCitations(items, pages) {
+function assertCitations(items, pages, supplementalSources = {}) {
   const normalize = (text) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
   const citations = items.flatMap(item => item.evidence);
   assert.ok(citations.length > 0, 'expected citations from readable evidence');
   for (const citation of citations) {
-    const source = pages?.find(page => page.page === citation.page);
-    assert.ok(source && normalize(source.text).includes(normalize(citation.quote)),
-      `citation does not match memo on page ${citation.page}`);
+    const source = citation.source;
+    const expected = source ? supplementalSources[source] : pages?.find(page => page.page === citation.page)?.text;
+    if (source) {
+      assert.ok(Object.hasOwn(supplementalSources, source), 'citation source must belong to this submission');
+      assert.ok(!Object.hasOwn(citation, 'page'), 'supplemental source must not present an invented PDF page');
+    }
+    assert.ok(expected && normalize(expected).includes(normalize(citation.quote)),
+      `citation does not match ${source ?? 'memo on page ' + citation.page}`);
   }
 }
 
@@ -454,17 +459,26 @@ test('AI-A/B/C/D: new PDFs, changed evidence, page validation, final submission 
   assert.match(draftReport, /151/);
   assert.match(draftReport, /59/);
   assert.match(draftReport, /three participants|ba (người|thành viên)|3 (người|thành viên)/i);
+  const supplementalSources = {
+    videoTranscript: 'At 00:42, the moderator switched to a keyboard-only trial. Three participants reached the contest filters without using a mouse.',
+    prototypeText: 'The fixture rejects a closed deadline on the review screen. All 12 seeded expired competitions were hidden in the filter verification.',
+  };
   const submitted = ok(await session.post('/api/submission', {
-    file: await file('official.pdf'), videoUrl: unverifiedVideo, prototypeUrl,
+    file: await file('official.pdf'), videoUrl: unverifiedVideo, prototypeUrl, supplementalSources,
   }));
   assert.equal(submitted.rubricVersion, rubric.version);
+  assert.deepEqual(submitted.supplementalSources, supplementalSources);
   const path = `/api/review/${submitted.id}`;
 
   await session.act('organizer');
   ok(await session.post('/api/phase', { phase: 'closed' }));
   const assessment = ok(await session.post('/api/triage', { submissionId: submitted.id, mode: 'live' }));
   assertLive(assessment, context);
-  assertCitations(assessment.items, submitted.pages);
+  assertCitations(assessment.items, submitted.pages, supplementalSources);
+  const assessmentCitations = assessment.items.flatMap(item => item.evidence);
+  assert.ok(assessmentCitations.some(ref => ref.page === 1), 'expected a citation to the official PDF');
+  assert.ok(assessmentCitations.some(ref => Object.hasOwn(supplementalSources, ref.source)),
+    'expected distinct official evidence from at least one additional source');
   const fullAssessment = JSON.stringify(assessment.items);
   assert.match(fullAssessment, /173/);
   assert.match(fullAssessment, /71/);

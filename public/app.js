@@ -1,4 +1,4 @@
-import { badge, button, empty, escape, routes, shell, teamName } from './components.js';
+import { badge, button, empty, escape, routes, shell, supplementalSourceLabels, teamName } from './components.js';
 import { canOpen, draftsScreen, judgeScreen, resultProgress, resultScreen, roleRequired, rubricScreen, submissionScreen, triageScreen } from './screens.js';
 
 const root = document.querySelector('#app');
@@ -260,7 +260,11 @@ async function submitOfficial(form) {
   const videoUrl = validateUrl(form.get('videoUrl'), 'Link video');
   const prototypeUrl = validateUrl(form.get('prototypeUrl'), 'Link prototype');
   const source = state.ui.finalFixture ? { fixtureId: 'a-final' } : { file: await encodeFile('submission-file') };
-  await api('/api/submission', { ...source, videoUrl, prototypeUrl });
+  const supplementalSources = Object.fromEntries(Object.keys(supplementalSourceLabels)
+    .map((key) => [key, String(form.get(key) || '').trim()])
+    .filter(([, value]) => value));
+  const supplemental = Object.keys(supplementalSources).length ? { supplementalSources } : {};
+  await api('/api/submission', { ...source, videoUrl, prototypeUrl, ...supplemental });
   await readCurrent();
   state.files = {};
   show('Đã nhận bài chính thức. Biên nhận có trong trang này.');
@@ -351,22 +355,37 @@ function setDraftFixture(id) {
 }
 
 function jumpToCitation(value) {
-  const { target, page, quote } = JSON.parse(value);
-  const article = document.getElementById(`${target}-${page}`);
+  const { target, key, quote } = JSON.parse(value);
+  const article = document.getElementById(`${target}-${key}`);
   if (!article) return;
   article.closest('details')?.setAttribute('open', '');
-  const body = article.querySelector('[data-memo-body]');
-  const text = article.dataset.memoText;
-  const index = text.indexOf(quote);
-  if (index >= 0 && quote) {
-    const mark = document.createElement('mark');
-    mark.textContent = quote;
-    body.replaceChildren(text.slice(0, index), mark, text.slice(index + quote.length));
+  const previous = root.querySelector('.memo-page.highlight');
+  if (previous) {
+    previous.classList.remove('highlight');
+    const previousBody = previous.querySelector('[data-memo-body]');
+    previousBody.textContent = previousBody.textContent;
   }
-  root.querySelector('.memo-page.highlight')?.classList.remove('highlight');
+  const body = article.querySelector('[data-memo-body]');
+  let text = body.textContent;
+  let index = text.indexOf(quote);
+  let excerpt = quote;
+  if (index < 0 && quote.trim()) {
+    text = text.normalize('NFC');
+    const pattern = quote.normalize('NFC').trim().split(/\s+/)
+      .map((word) => word.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&')).join('\\s+');
+    const match = new RegExp(pattern).exec(text);
+    index = match?.index ?? -1;
+    excerpt = match?.[0];
+  }
+  let mark;
+  if (index >= 0 && excerpt) {
+    mark = document.createElement('mark');
+    mark.textContent = excerpt;
+    body.replaceChildren(text.slice(0, index), mark, text.slice(index + excerpt.length));
+  }
   article.classList.add('highlight');
   article.focus({ preventScroll: true });
-  article.scrollIntoView({ block: 'center' });
+  (mark || article).scrollIntoView({ block: 'center' });
 }
 
 function previewFeedback(teamId) {
@@ -465,6 +484,10 @@ root.addEventListener('invalid', (event) => {
   event.target.closest('details')?.setAttribute('open', '');
 }, true);
 
+root.addEventListener('toggle', (event) => {
+  if (event.target.id === 'submission-sources') state.ui.submissionSourcesOpen = event.target.open;
+}, true);
+
 root.addEventListener('input', (event) => {
   const input = event.target;
   const { rubricIndex, rubricField, score, feedback } = input.dataset;
@@ -487,6 +510,7 @@ root.addEventListener('input', (event) => {
   }
   const inputKeys = { 'rubric-text': 'rubricText', 'video-url': 'videoUrl', 'prototype-url': 'prototypeUrl', judgement: 'judgement', rationale: 'rationale', 'tie-reason': 'tieReason' };
   if (inputKeys[input.id]) state.ui[inputKeys[input.id]] = input.value;
+  if (Object.hasOwn(input.dataset, 'supplementalSource')) state.ui[input.name] = input.value;
   if (input.id === 'tie-reason') input.form.elements.confirmPublish.checked = false;
 });
 

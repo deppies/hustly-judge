@@ -1,7 +1,7 @@
 import {
   aiActions, aiStatus, badge, button, citations, criterionName, documentPages, empty, escape,
   fileInput, fixtureLink, flags, formattedDate, formattedScore, heading, notice, openPdf,
-  roles, routeLink, selectOption, source, submit, teamName,
+  roles, routeLink, selectOption, source, submit, supplementalSourceLabels, supplementalSourceLimit, supplementalSources, teamName,
 } from './components.js';
 
 export function canOpen(actor, route) {
@@ -126,6 +126,7 @@ function submissionSummary(submission) {
     <p>${escape(submission.name)}</p>
     ${submission.flags?.length ? `<div class="stack"><h3>Cờ kiểm tra</h3>${flags(submission.flags)}</div>` : ''}
     <div class="actions">${openPdf(`/api/submissions/${encodeURIComponent(submission.id)}/file`, 'Mở memo đã nộp')}</div>
+    ${supplementalSources(submission.supplementalSources, 'own-official')}
   </div>`;
 }
 
@@ -142,6 +143,13 @@ export function submissionScreen({ session, ui, files, data }) {
       <label><span class="label">Link video</span><input type="url" name="videoUrl" id="video-url" value="${escape(ui.videoUrl)}" placeholder="https://…" required></label>
       <label><span class="label">Link prototype</span><input type="url" name="prototypeUrl" id="prototype-url" value="${escape(ui.prototypeUrl)}" placeholder="https://…" required></label>
       <p class="small muted">Nhập link HTTPS. Thời lượng video tối đa 180 giây.</p>
+      <details id="submission-sources"${ui.submissionSourcesOpen ? ' open' : ''}>
+        <summary>Thêm văn bản minh họa (không bắt buộc)</summary>
+        <div class="stack">
+          <p class="small muted">Chỉ dán dữ liệu giả lập, tối đa 4.000 ký tự mỗi ô. Giám khảo có thể đọc phần này. Link video và prototype vẫn cần kiểm tra thủ công.</p>
+          ${Object.entries(supplementalSourceLabels).map(([key, title]) => `<label><span class="label">${escape(title)}</span><textarea name="${key}" maxlength="${supplementalSourceLimit}" data-supplemental-source>\n${escape(ui[key])}</textarea></label>`).join('')}
+        </div>
+      </details>
       <div class="actions">${submit('Nộp bài chính thức')}</div>
     </form>` : ''}
   </section><section class="card stack">
@@ -209,6 +217,7 @@ export function judgeScreen({ session, ui, data }) {
       <section class="card stack">${heading(teamName(session, submission.teamId), `Bản chốt · ${submission.name}`, badge(`Rubric v${submission.rubricVersion}`))}
         <div class="actions">${openPdf(`/api/submissions/${encodeURIComponent(id)}/file#page=1`, 'Mở memo PDF')}</div>
         ${documentPages(submission.pages, target)}
+        ${supplementalSources(submission.supplementalSources, target)}
         ${submission.flags?.length ? `<div><h3>Kiểm tra bài nộp</h3>${flags(submission.flags)}</div>` : ''}
       </section>
       <div class="stack">

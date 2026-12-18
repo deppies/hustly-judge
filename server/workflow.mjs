@@ -31,6 +31,22 @@ async function documentFrom(input, allowedFixtures, maxPages) {
   return readPdf(input.file, { maxPages })
 }
 
+function supplementalSourcesFrom(input) {
+  if (input === undefined) return undefined
+  requireCondition(input && typeof input === 'object' && !Array.isArray(input) &&
+    Object.keys(input).every(key => key === 'videoTranscript' || key === 'prototypeText'),
+  'INVALID_SOURCES', 'Nguồn bổ sung chỉ gồm lời thoại video và mô tả prototype.')
+
+  const sources = {}
+  for (const [key, label] of [['videoTranscript', 'Lời thoại video'], ['prototypeText', 'Mô tả prototype']]) {
+    if (!own(input, key)) continue
+    requireCondition(typeof input[key] === 'string', 'INVALID_TEXT', `${label} phải là văn bản.`)
+    const text = cleanText(input[key], 4_000, label, { required: false })
+    if (text) sources[key] = text
+  }
+  return Object.keys(sources).length ? sources : undefined
+}
+
 function criterionFrom(item) {
   requireCondition(item && typeof item === 'object', 'INVALID_CRITERION', 'Tiêu chí không hợp lệ.')
   const id = cleanText(item.id, 64, 'Mã tiêu chí')
@@ -192,11 +208,14 @@ export async function workflow(context, method, path, input) {
     requireCondition(rubric, 'RUBRIC_REQUIRED', 'BTC chưa công bố rubric.', 409)
     const videoUrl = httpsLink(input.videoUrl, 'Link video')
     const prototypeUrl = httpsLink(input.prototypeUrl, 'Link prototype')
+    const supplementalSources = supplementalSourcesFrom(input.supplementalSources)
     const existing = state.submissions[teamId]
     if (!existing) validateDeadline(state.deadline, state.phase)
     const document = await documentFrom(input, teamId === 'a' ? ['a-final'] : [], 1)
     const bytes = contents(document)
-    const signature = createHash('sha256').update(bytes).update('\u0000').update(JSON.stringify([videoUrl, prototypeUrl])).digest('hex')
+    const signatureParts = [videoUrl, prototypeUrl]
+    if (supplementalSources) signatureParts.push(supplementalSources)
+    const signature = createHash('sha256').update(bytes).update('\u0000').update(JSON.stringify(signatureParts)).digest('hex')
     if (existing) {
       requireCondition(existing.signature === signature, 'ALREADY_SUBMITTED', 'Đội đã có bài nộp chính thức.', 409)
       return exposeSubmission(state, existing)
@@ -214,6 +233,7 @@ export async function workflow(context, method, path, input) {
       pages: document.pages,
       videoUrl,
       prototypeUrl,
+      ...(supplementalSources && { supplementalSources }),
       flags: [],
       fixtureId: input.fixtureId,
       signature
@@ -256,6 +276,9 @@ export async function workflow(context, method, path, input) {
     closed()
     unpublished()
     const submission = findSubmission(state, input.submissionId)
+    const { supplementalSources } = submission
+    requireCondition(!supplementalSources || input.mode !== 'sample', 'SAMPLE_MISMATCH',
+      'Bài có nguồn bổ sung cần dùng chế độ AI trực tiếp.', 422)
     const rubric = rubricFor(state, submission)
     const existing = state.assessments[submission.id]
     if (existing?.status === 'done' && existing.assessment.mode === input.mode) return existing.assessment
@@ -264,7 +287,8 @@ export async function workflow(context, method, path, input) {
     await persist()
     let assessment
     try {
-      const generated = await ai('assessment', { criteria: rubric.criteria, pages: submission.pages }, submission.fixtureId, rubric.version, submission.teamId)
+      const payload = { criteria: rubric.criteria, pages: submission.pages, ...(supplementalSources && { supplementalSources }) }
+      const generated = await ai('assessment', payload, submission.fixtureId, rubric.version, submission.teamId)
       assessment = buildAssessment(rubric.criteria, generated, submissionFlags(state, submission))
     } catch (error) {
       state.assessments[submission.id] = { status: 'error', error: error.status ? error.message : 'Không xử lý được bài nộp. Hãy thử lại.' }

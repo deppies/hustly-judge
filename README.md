@@ -30,6 +30,8 @@ Mỗi lựa chọn trong **Chế độ demo** thay toàn bộ dữ liệu phiên
 
 Đặt khóa trong `.env` local hoặc mục Secrets trên host. Các tác vụ AI có nút chạy AI thật và tùy chọn dùng kết quả mẫu cho dữ liệu được hỗ trợ. Kết quả mẫu có nhãn **Dữ liệu mẫu**. Demo chỉ nhận PDF giả lập có lớp văn bản, tối đa 2 MiB. Với liên kết ngoài chưa được xác minh, BTC nhận cờ để kiểm tra thủ công. Các trường hợp thời lượng mẫu dùng metadata giả lập được gắn với đúng fixture.
 
+Ở **Nộp bài**, đội có thể dán bản chép lời video hoặc mô tả prototype giả lập dưới dạng văn bản thuần. Mỗi nguồn có tối đa 4.000 ký tự và được lưu cùng bản nộp chính thức. Giám khảo có thể đối chiếu câu trích theo tên nguồn khi chấm. Link, thời lượng và nguồn do đội cung cấp vẫn qua bước kiểm tra thủ công của BTC.
+
 ## Kịch bản trình diễn
 
 Các mốc dưới đây là mục tiêu cho video ba phút dùng **Dữ liệu mẫu**. Mở phiên **Đi hết luồng từ đầu** cho các cảnh rubric, nộp và chấm. Để quay cảnh cuối với điểm đã chuẩn bị, dùng hai hồ sơ trình duyệt hoặc một cửa sổ thường và một cửa sổ ẩn danh. Các tab trong cùng hồ sơ dùng chung cookie phiên. Trong cửa sổ dành cho cảnh cuối, chọn **Chế độ demo** → **Xem dữ liệu sẵn sàng** trước khi quay. Với vai **Ban tổ chức**, mở **Kết quả**, đặt **Số đội được chọn (top N)**, duyệt trước nhận xét của ba đội và để lại nhận xét của **Đội A · Mở Lối** để duyệt trong cảnh cuối. Nói rõ khi chuyển cảnh rằng phần công bố dùng một phiên có điểm mẫu đã chuẩn bị sẵn.

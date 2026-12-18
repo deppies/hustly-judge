@@ -1,5 +1,9 @@
 import data from '../mock-data.json' with { type: 'json' };
 
+export type SupplementalSourceId = 'videoTranscript' | 'prototypeText';
+export type SupplementalSources = Partial<Record<SupplementalSourceId, string>>;
+export type AssessmentCitation = { page: number; quote: string } | { source: SupplementalSourceId; quote: string };
+
 type Criterion = {
   id: string;
   name: string;
