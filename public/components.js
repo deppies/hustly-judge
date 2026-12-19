@@ -136,9 +136,9 @@ export function shell(session, route, content, alert, pending) {
   const back = index > 0 ? routeLink(routes[index - 1].path, `‹ ${routes[index - 1].name}`) : '<span></span>';
   const next = index < routes.length - 1 ? routeLink(routes[index + 1].path, `${routes[index + 1].name} ›`) : '';
   return `<div class="shell">
-    <aside class="rail"><a class="brand" data-route href="${routeUrl('/soat-bai')}"><span class="brand-mark" aria-hidden="true">◆</span><span>Hustly <em>Judge</em></span></a><p class="rail-label">Nộp bài & chấm thi</p>
-      <nav class="side-nav" aria-label="Các bước cuộc thi">${steps}</nav><p class="rail-note"><b>Bản demo độc lập</b><span>Không kết nối Hustlyspace</span></p></aside>
-    <div class="workspace"><div class="topbar"><div class="crumb"><span>Cuộc thi</span><span aria-hidden="true">/</span><strong>${escape(route.name)}</strong></div>${controls}
+    <header class="site-header"><div class="header-inner"><a class="brand" data-route href="${routeUrl('/soat-bai')}"><span class="brand-mark" aria-hidden="true">H.</span><span>Hustly <em>Judge</em></span></a>${controls}</div>
+      <nav class="side-nav" aria-label="Các bước cuộc thi">${steps}</nav></header>
+    <div class="workspace"><div class="topbar"><div class="crumb"><span>HACK@HUSTLY 2026</span><span aria-hidden="true">/</span><strong>${escape(route.name)}</strong></div>
       <label class="mobile-nav"><span class="visually-hidden">Các bước cuộc thi</span><select data-select="route">${routes.map(({ path, name }) => selectOption(path, name, route.path)).join('')}</select></label></div>
     <main class="main" id="main-content" tabindex="-1" aria-busy="${Boolean(pending)}">
       ${session ? hero(session, route, route.path === '/ket-qua' && session.actor.role === 'team' ? 'Kết quả của đội' : undefined) : ''}

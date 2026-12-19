@@ -63,9 +63,13 @@ small, .small { font-size: .85rem; }
 .skip:focus { position: fixed; top: 10px; left: 10px; z-index: 30; padding: 12px; color: #111; background: #fff; border-radius: var(--radius-sm); }
 .boot { margin: 3rem; color: var(--muted); }
 
-/* App frame: hustlyspace-style top navigation instead of a side rail */
+/* App frame: hustlyspace-style top navigation */
 .shell { min-height: 100dvh; display: flex; flex-direction: column; }
-.rail {
+.header-inner { display: contents; }
+.site-header .brand { order: 0; }
+.site-header .side-nav { order: 1; }
+.site-header .top-controls { order: 2; }
+.site-header, .rail {
   position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 22px;
   min-height: 64px; padding: 0 clamp(16px, 3vw, 44px);
   background: rgba(20, 22, 26, .82); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
@@ -190,7 +194,8 @@ tbody tr:hover > * { background: rgba(255, 255, 255, .018); }
 td { overflow-wrap: anywhere; }
 td:last-child .stack { min-width: 168px; gap: 8px; }
 td:last-child .btn { white-space: nowrap; }
-td .badge { margin-bottom: 4px; white-space: nowrap; }
+td .badge { margin-bottom: 4px; }
+tbody td:nth-child(2) .badge { white-space: nowrap; }
 td.number, th.number { text-align: right; font-variant-numeric: tabular-nums; }
 td input[type="number"] { min-width: 68px; }
 .score { font-weight: 800; font-size: 1.05rem; color: var(--green); font-variant-numeric: tabular-nums; }
@@ -257,7 +262,18 @@ a:not(.btn):not(.nav-link):not(.brand) { transition: color .15s; }
 }
 
 @media (max-width: 740px) {
-  .rail { min-height: 56px; padding: 0 14px; justify-content: space-between; }
+  .rail, .site-header { min-height: 56px; padding: 10px 14px; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+  .site-header .top-controls { width: 100%; justify-content: flex-start; }
+  .site-header .top-controls select { flex: 1 1 130px; }
+  .triage-table { overflow: visible; border: 0; }
+  .triage-table table, .triage-table tbody, .triage-table tr, .triage-table th, .triage-table td { display: block; width: 100%; }
+  .triage-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .triage-table tr { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 12px; overflow: hidden; background: var(--surface-2); }
+  .triage-table th, .triage-table td { border-bottom: 1px solid var(--line); padding: 10px 12px; white-space: normal; }
+  .triage-table td:last-child { border-bottom: 0; }
+  .triage-table td::before { content: attr(data-label); display: block; color: var(--muted); font-size: .74rem; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+  .triage-table td.number { text-align: left; }
+  .triage-table td:last-child .stack { min-width: 0; }
   .brand { font-size: 1.05rem; }
   .brand-mark { width: 28px; height: 28px; flex-basis: 28px; }
   .side-nav { display: none; }
