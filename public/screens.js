@@ -181,18 +181,18 @@ export function triageScreen({ session, ui, data }) {
       <label><span class="label">Lọc bài</span><select data-select="triageFilter">${[['all', 'Tất cả đội'], ['submitted', 'Đã nộp'], ['pending', 'Chưa có gợi ý'], ['flagged', 'Có cờ cảnh báo']].map(([key, text]) => selectOption(key, text, ui.triageFilter || 'all')).join('')}</select></label>
       <label><span class="label">Sắp xếp</span><select data-select="triageSort">${selectOption('team', 'Theo đội', ui.triageSort || 'team')}${selectOption('score', 'Điểm gợi ý cao trước', ui.triageSort)}</select></label></div>
       ${routeLink('/giam-khao', 'Hàng đợi giám khảo')}</div>
-    ${displayed.length ? `<div class="table-wrap" tabindex="0" aria-label="Bảng bài chính thức có thể cuộn ngang"><table>
+    ${displayed.length ? `<div class="table-wrap triage-table" tabindex="0" aria-label="Bảng bài chính thức"><table>
       <thead><tr><th scope="col">Đội</th><th scope="col">Trạng thái</th><th class="number" scope="col">Gợi ý / 100</th><th scope="col">Cờ và bài nộp</th><th scope="col">Tác vụ</th></tr></thead>
       <tbody>${displayed.map(({ team, record }) => {
         const assessment = record?.assessment;
         const submission = record?.submission;
         const id = submission?.id;
         return `<tr><th scope="row">${escape(team.name)}<span class="small muted"><br>${escape(team.project)}</span></th>
-          <td>${badge(record ? triageStatus[record.status] || 'Chưa chấm' : 'Chưa nộp', record?.status === 'error' ? 'error' : '')}${assessment ? `<br>${source(assessment.mode, assessment.meta)}` : ''}${record?.error ? `<p class="small">${escape(record.error)}</p>` : ''}</td>
-          <td class="number"><strong class="score">${formattedScore(assessment?.total)}</strong></td>
-          <td>${flags([...new Set([...(submission?.flags || []), ...(assessment?.flags || [])])])}${submission ? `<p class="small muted">Rubric v${submission.rubricVersion}</p>${openPdf(`/api/submissions/${encodeURIComponent(id)}/file`)}` : ''}
+          <td data-label="Trạng thái">${badge(record ? triageStatus[record.status] || 'Chưa chấm' : 'Chưa nộp', record?.status === 'error' ? 'error' : '')}${assessment ? `<br>${source(assessment.mode, assessment.meta)}` : ''}${record?.error ? `<p class="small">${escape(record.error)}</p>` : ''}</td>
+          <td class="number" data-label="Gợi ý / 100"><strong class="score">${formattedScore(assessment?.total)}</strong></td>
+          <td data-label="Cờ và bài nộp">${flags([...new Set([...(submission?.flags || []), ...(assessment?.flags || [])])])}${submission ? `<p class="small muted">Rubric v${submission.rubricVersion}</p>${openPdf(`/api/submissions/${encodeURIComponent(id)}/file`)}` : ''}
           ${assessment?.items?.length ? `<details class="section"><summary>Điểm từng tiêu chí</summary><ul class="list-clean">${assessment.items.map((item) => `<li><span>${escape(criterionName(criteria, item.criterionId))}</span><strong>${formattedScore(item.score)} / 5</strong></li>`).join('')}</ul></details>` : ''}</td>
-          <td>${id ? `<div class="stack">${button(record?.status === 'error' ? 'Thử lại AI thật' : 'Chạy AI thật', 'triage', { compact: true, value: `${id}|live`, disabled: session.phase !== 'closed' || record?.status === 'running' })}
+          <td data-label="Tác vụ">${id ? `<div class="stack">${button(record?.status === 'error' ? 'Thử lại AI thật' : 'Chạy AI thật', 'triage', { compact: true, value: `${id}|live`, disabled: session.phase !== 'closed' || record?.status === 'running' })}
             ${button('Chạy chấm mẫu', 'triage', { tone: 'secondary', compact: true, value: `${id}|sample`, disabled: session.phase !== 'closed' || record?.status === 'running' })}${session.phase === 'closed' ? routeLink(`/giam-khao?bai=${encodeURIComponent(id)}`, 'Mở ở vai giám khảo', 'ghost') : ''}</div>` : '—'}</td></tr>`;
       }).join('')}</tbody></table></div>` : empty('Không có đội phù hợp', 'Đổi bộ lọc để xem các đội khác.')}
   </section>`;
