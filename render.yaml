@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: hustly-judge-api
+    runtime: node
+    plan: free
+    branch: feat/hustly-judge-demo
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.20.0
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: 'true'
+      - key: CLIENT_ORIGIN
+        value: https://deppies.github.io
+      - key: GEMINI_API_KEY
+        sync: false
