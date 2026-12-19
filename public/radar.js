@@ -26,13 +26,13 @@ function content() {
 }
 export function radarScreen({ data, session }) { snapshot = data; organizer = session.actor.role === 'organizer'; return `<div id="radar-content">${content()}</div>`; }
 function refresh() { const el = document.querySelector('#radar-content'); if (el) el.innerHTML = content(); }
-export function setupRadar(api, reload) {
+export function setupRadar(api, updateData) {
  document.addEventListener('click', async event => { const el = event.target.closest('[data-radar]'); if (!el) return; const action = el.dataset.radar, value = el.dataset.id;
   if (action === 'view') view = value;
   if (action === 'more') limit += 24;
   if (action === 'detail') { selected = value; view = 'detail'; }
   if (action === 'save') { prefs.saved = prefs.saved.includes(value) ? prefs.saved.filter(x => x !== value) : [...prefs.saved, value]; save(); }
-  if (action === 'scan') { el.disabled = true; try { await api('/api/radar/scan', {}); await reload(); } catch (error) { alert(error.message); } }
+  if (action === 'scan') { el.disabled = true; try { snapshot = await api('/api/radar/scan', {}); updateData(snapshot); } catch (error) { alert(error.message); } }
   refresh();
  });
  document.addEventListener('submit', event => { const form = event.target; if (!form.matches('[data-radar-form]')) return; event.preventDefault(); const data = new FormData(form); if (form.dataset.radarForm === 'search') { query = String(data.get('q')); type = String(data.get('type')); limit = 24; } else { for (const [name] of profileFields) prefs[name] = String(data.get(name) || '').trim(); save(); } refresh(); });

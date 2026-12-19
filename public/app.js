@@ -610,5 +610,5 @@ function onPop() {
 window.addEventListener('popstate', onPop);
 
 if (routePath(location.pathname) === '/') history.replaceState(null, '', routeUrl(routes.find(({ path }) => path === '/soat-bai').path));
-setupRadar(api, reload);
+setupRadar(api, (data) => { state.data = data; });
 execute(reload);
