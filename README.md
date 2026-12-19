@@ -1,5 +1,9 @@
 # Hustly Judge
 
+**Xem demo trực tuyến:** https://deppies.github.io/hustly-judge/
+
+Lần mở đầu tiên có thể mất 10–30 giây để máy chủ khởi động.
+
 Hustly Judge là demo độc lập cho HACK@HUSTLY 2026. BTC công bố rubric, đội soát nháp và nộp bản cuối, giám khảo chấm độc lập, rồi BTC duyệt nhận xét và công bố riêng cho từng đội. Demo dùng bốn đội giả lập và không kết nối dữ liệu Hustlyspace.
 
 ## Chạy local
