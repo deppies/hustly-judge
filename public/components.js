@@ -7,6 +7,7 @@ export const roles = {
 };
 
 export const routes = [
+  { path: '/radar', name: 'Radar cơ hội', role: 'team', icon: '◉', description: 'Khám phá các cuộc thi và lưu cơ hội bạn quan tâm.' },
   { path: '/rubric', name: 'Thiết lập rubric', role: 'organizer', icon: '▤', description: 'Đọc thể lệ, rà soát tiêu chí và công bố một phiên bản rubric dùng chung.' },
   { path: '/soat-bai', name: 'Soát bài', title: 'Soát bài trước khi nộp', role: 'team', icon: '✓', description: 'Đối chiếu memo nháp với rubric. Chỉ đội của bạn xem được bản nháp và phản hồi.' },
   { path: '/nop-bai', name: 'Nộp bài', title: 'Nộp bài chính thức', role: 'team', icon: '⇧', description: 'Chốt memo cuối, video và prototype trong một lần nộp có biên nhận.' },

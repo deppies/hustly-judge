@@ -4,11 +4,12 @@ import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { createHandler } from './app.mjs'
 import { openStore } from './store.mjs'
+import { openRadar } from './radar.mjs'
 
 const port = Number(process.env.PORT ?? 4173)
 const host = process.env.HOST ?? '127.0.0.1'
 const publicRoot = new URL('../public/', import.meta.url)
-const pages = new Set(['/', '/rubric', '/soat-bai', '/nop-bai', '/so-loai', '/giam-khao', '/ket-qua'])
+const pages = new Set(['/', '/radar', '/rubric', '/soat-bai', '/nop-bai', '/so-loai', '/giam-khao', '/ket-qua'])
 const contentTypes = {
   html: 'text/html; charset=utf-8',
   css: 'text/css; charset=utf-8',
@@ -24,6 +25,7 @@ const contentTypes = {
 }
 
 const store = openStore()
+const radar = openRadar()
 store.sweep()
 const sweepTimer = setInterval(() => store.sweep(), 15 * 60_000)
 sweepTimer.unref()
@@ -31,7 +33,7 @@ const clientOrigin = process.env.CLIENT_ORIGIN
 if (clientOrigin && (new URL(clientOrigin).origin !== clientOrigin || !clientOrigin.startsWith('https://'))) {
   throw new Error('CLIENT_ORIGIN must be an HTTPS origin without a path or trailing slash.')
 }
-const handle = createHandler(store, { clientOrigin })
+const handle = createHandler(store, { clientOrigin, radar })
 
 function requestOrigin(req) {
   const forwarded = process.env.TRUST_PROXY === 'true' && req.headers['x-forwarded-proto'] === 'https'
@@ -94,7 +96,7 @@ server.listen(port, host, () => {
 
 function stop() {
   clearInterval(sweepTimer)
-  server.close(() => store.close())
+  server.close(() => { store.close(); radar.close() })
 }
 
 process.once('SIGINT', stop)

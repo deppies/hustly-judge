@@ -86,6 +86,7 @@ export function createHandler(store, runtime = {}) {
   // also protects a worker deployment where requests can hit independent isolates.
   const mutations = new Map()
   const localRunning = new Set()
+  let lastRadarScan = 0
   async function serial(id, action) {
     const previous = mutations.get(id) ?? Promise.resolve()
     const pending = previous.then(action, action)
@@ -127,6 +128,14 @@ export function createHandler(store, runtime = {}) {
         else headers['Set-Cookie'] = `${COOKIE}=${id}; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax${secure}`
       }
       if (!record) throw new AppError(409, 'SESSION_REQUIRED', 'Phiên chưa mở hoặc đã hết hạn. Hãy tải lại trang.')
+      if (path === '/api/radar' && method === 'GET' && runtime.radar) return resultResponse(runtime.radar.read(), headers)
+      if (path === '/api/radar/scan' && method === 'POST' && runtime.radar) {
+        await readJson(request)
+        if (record.state.actor.role !== 'organizer') throw new AppError(403, 'FORBIDDEN', 'Chọn vai ban tổ chức để quét nguồn.')
+        if (Date.now() - lastRadarScan < 300_000) throw new AppError(429, 'SCAN_LIMIT', 'Vui lòng đợi 5 phút trước lần quét tiếp theo.')
+        lastRadarScan = Date.now()
+        return resultResponse(await runtime.radar.scan(), headers)
+      }
       if (method === 'GET') {
         // Persisted running state remains visible across workers. Treat abandoned work
         // as retryable after the provider's bounded timeout and retry window passes.

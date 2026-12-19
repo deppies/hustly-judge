@@ -19,7 +19,7 @@ const html = (await readFile(new URL('index.html', publicRoot), 'utf8'))
 
 await cp(publicRoot, output, { recursive: true });
 await writeFile(join(output, '.nojekyll'), '');
-for (const route of ['', 'rubric', 'soat-bai', 'nop-bai', 'so-loai', 'giam-khao', 'ket-qua']) {
+for (const route of ['', 'radar', 'rubric', 'soat-bai', 'nop-bai', 'so-loai', 'giam-khao', 'ket-qua']) {
   const file = join(output, route, 'index.html');
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, html);

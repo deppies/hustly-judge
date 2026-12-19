@@ -1,3 +1,4 @@
+import { radarScreen, setupRadar } from './radar.js';
 import { badge, button, empty, escape, routes, shell, supplementalSourceLabels, teamName } from './components.js';
 import { canOpen, draftsScreen, judgeScreen, resultProgress, resultScreen, roleRequired, rubricScreen, submissionScreen, triageScreen } from './screens.js';
 import { apiOrigin, routePath, routeUrl } from './hosting.js';
@@ -5,6 +6,7 @@ import { apiOrigin, routePath, routeUrl } from './hosting.js';
 const root = document.querySelector('#app');
 const announcer = document.querySelector('#announce');
 const screens = {
+  '/radar': radarScreen,
   '/rubric': rubricScreen,
   '/soat-bai': draftsScreen,
   '/nop-bai': submissionScreen,
@@ -13,6 +15,7 @@ const screens = {
   '/ket-qua': resultScreen,
 };
 const readRoutes = {
+  '/radar': '/api/radar',
   '/soat-bai': '/api/drafts',
   '/nop-bai': '/api/submission',
   '/so-loai': '/api/triage',
@@ -25,7 +28,7 @@ let queuedNavigation;
 let queuedPop = false;
 
 function currentRoute() {
-  return routes.find(({ path }) => path === routePath(location.pathname)) || routes[1];
+  return routes.find(({ path }) => path === routePath(location.pathname)) || routes.find(({ path }) => path === '/soat-bai');
 }
 
 function show(message, tone = 'success') {
@@ -180,7 +183,7 @@ function clearInputs() {
 
 async function navigate(destination, { chooseRole = true, method = 'pushState' } = {}) {
   const url = new URL(destination, location.origin);
-  const target = routes.find(({ path }) => path === routePath(url.pathname)) || routes[1];
+  const target = routes.find(({ path }) => path === routePath(url.pathname)) || routes.find(({ path }) => path === '/soat-bai');
   const actor = state.session?.actor;
   if (chooseRole && actor && !canOpen(actor, target)) {
     state.session.actor = await api('/api/actor', { role: target.role });
@@ -598,5 +601,6 @@ function onPop() {
 }
 window.addEventListener('popstate', onPop);
 
-if (routePath(location.pathname) === '/') history.replaceState(null, '', routeUrl(routes[1].path));
+if (routePath(location.pathname) === '/') history.replaceState(null, '', routeUrl(routes.find(({ path }) => path === '/soat-bai').path));
+setupRadar(api, reload);
 execute(reload);

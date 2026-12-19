@@ -5,7 +5,7 @@ import {
 } from './components.js';
 
 export function canOpen(actor, route) {
-  return actor.role === route.role || (route.path === '/ket-qua' && actor.role === 'team');
+  return route.path === '/radar' || actor.role === route.role || (route.path === '/ket-qua' && actor.role === 'team');
 }
 
 export function roleRequired(route) {
