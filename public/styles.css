@@ -88,7 +88,6 @@ small, .small { font-size: .85rem; }
 .nav-link:hover { color: var(--ink); }
 .nav-link[aria-current="page"] { color: var(--ink); font-weight: 650; }
 .nav-link[aria-current="page"]::before { background: var(--ink); border-color: var(--ink); color: var(--canvas); }
-.nav-link[aria-current="page"]::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--ink); }
 .nav-icon { display: none; }
 .rail-note { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: var(--pill); background: var(--surface); color: var(--muted); font-size: .76rem; }
 .rail-note b { color: var(--ink-soft); font-weight: 600; }
@@ -211,6 +210,41 @@ blockquote { border-left: 3px solid var(--coral); padding: 8px 12px; color: var(
 .dialog::before { content: ''; display: block; height: 5px; margin: -22px -22px 18px; border-radius: 18px 18px 0 0; background: var(--stripe); }
 .dialog::backdrop { background: rgba(5, 6, 8, .72); backdrop-filter: blur(3px); }
 
+/* Motion: lift on hover, press on click, staggered entrance when switching steps */
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes stripe-move { to { background-position: 28px 0; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes pulse { 0%, 100% { box-shadow: 0 0 0 3px var(--green-bg); } 50% { box-shadow: 0 0 0 6px rgba(74, 222, 128, .05); } }
+.btn { transition: background-color .18s, border-color .18s, color .18s, transform .18s cubic-bezier(.2, .8, .2, 1), box-shadow .18s; }
+.btn:hover:not(:disabled) { transform: translateY(-2px); }
+.btn.primary:hover:not(:disabled) { box-shadow: 0 8px 22px rgba(255, 255, 255, .14); }
+.btn.secondary:hover:not(:disabled) { box-shadow: 0 8px 20px rgba(0, 0, 0, .35); }
+.btn:active:not(:disabled) { transform: translateY(0) scale(.97); box-shadow: none; transition-duration: .06s; }
+.card { transition: border-color .2s, box-shadow .25s, transform .25s; }
+.card:hover { border-color: #3a3e46; box-shadow: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 14px 34px rgba(0, 0, 0, .32); }
+.sample, .criterion, .review-item, .dropzone { transition: border-color .18s, background-color .18s, transform .2s cubic-bezier(.2, .8, .2, 1), box-shadow .2s; }
+.sample:hover, .review-item:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(0, 0, 0, .3); }
+.dropzone:hover { transform: translateY(-2px); }
+.file-icon { transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
+.dropzone:hover .file-icon { transform: scale(1.12) rotate(90deg); }
+.nav-link { transition: color .18s; }
+.nav-link::before { transition: background-color .2s, border-color .2s, color .2s, transform .2s; }
+.nav-link:hover::before { transform: scale(1.12); border-color: var(--muted); }
+.nav-link::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--ink); transform: scaleX(0); transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
+.nav-link:hover::after { transform: scaleX(.5); background: var(--muted); }
+.nav-link[aria-current="page"]::after { transform: scaleX(1); background: var(--ink); }
+.hero::before { background-size: 28px 100%; animation: stripe-move 1.6s linear infinite; }
+.rail-note b::before { animation: pulse 2.4s ease-in-out infinite; }
+.badge, .score { transition: transform .18s; }
+tr:hover .score { transform: scale(1.08); }
+a:not(.btn):not(.nav-link):not(.brand) { transition: color .15s; }
+.route-enter .hero { animation: rise .45s cubic-bezier(.2, .8, .2, 1) both; }
+.route-enter > .section, .route-enter > .card, .route-enter > section, .route-enter > div:not(.hero) { animation: rise .5s cubic-bezier(.2, .8, .2, 1) both; animation-delay: .08s; }
+.route-enter .columns > *:nth-child(1) { animation: rise .5s cubic-bezier(.2, .8, .2, 1) both .1s; }
+.route-enter .columns > *:nth-child(2) { animation: rise .5s cubic-bezier(.2, .8, .2, 1) both .18s; }
+.dialog[open] { animation: pop-in .25s cubic-bezier(.2, .8, .2, 1); }
+.dialog[open]::backdrop { animation: rise .2s ease both; }
+
 @media (max-width: 1180px) {
   .rail-note { display: none; }
 }
@@ -249,5 +283,5 @@ blockquote { border-left: 3px solid var(--coral); padding: 8px 12px; color: var(
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
+  *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
