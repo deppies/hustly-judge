@@ -81,6 +81,9 @@ async function downloadPdf(path) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1_000);
 }
 
+let enteredRoute = null;
+let enterUntil = 0;
+
 function render() {
   const { session, route, data } = state;
   document.title = `${route.title || route.name} · Hustly Judge`;
@@ -96,6 +99,11 @@ function render() {
     content = screens[route.path](state);
   }
   root.innerHTML = shell(session, route, content, state.alert, state.pending);
+  if (route !== enteredRoute) {
+    enteredRoute = route;
+    enterUntil = performance.now() + 450;
+  }
+  if (performance.now() < enterUntil) root.querySelector('main')?.classList.add('route-enter');
 }
 
 function setBusy(active) {
