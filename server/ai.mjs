@@ -33,15 +33,17 @@ const assessmentSchema = z.strictObject({
 const supplementalAssessmentSchema = assessmentSchema.extend({
   items: z.array(z.strictObject({ ...assessmentItem, evidence: z.array(supplementalCitation).max(3) })).min(1).max(12),
 });
-// Gemini's constrained decoder can reject nested unions within evidence lists.
-// The original schema still validates each source and page pair after generation.
-const geminiSupplementalAssessmentSchema = assessmentSchema.extend({
-  items: z.array(z.strictObject({
-    ...assessmentItem,
-    evidence: z.array(z.strictObject({
-      page: z.number().int().nullable(), source: z.string().nullable(), quote: z.string(),
-    })),
-  })).min(1).max(12),
+const draftItem = { ...item, question: z.string().max(450), suggestion: z.string().max(650) };
+const draftSchema = z.strictObject({
+  items: z.array(z.strictObject(draftItem)).min(1).max(12), issues: z.array(z.string().max(350)).max(8),
+});
+const evidenceIds = z.array(z.number().int()).max(3);
+const geminiEvidenceSchemas = {
+  draft: draftSchema.extend({ items: z.array(z.strictObject({ ...draftItem, evidence: evidenceIds })).min(1).max(12) }),
+  assessment: assessmentSchema.extend({ items: z.array(z.strictObject({ ...assessmentItem, evidence: evidenceIds })).min(1).max(12) }),
+};
+const geminiSupplementalEvidenceSchema = geminiEvidenceSchemas.assessment.extend({
+  supplementalEvidence: z.array(z.strictObject({ criterionId: z.string(), id: z.number().int() })).max(2),
 });
 const tasks = {
   rubric: {
@@ -49,7 +51,7 @@ const tasks = {
     instruction: 'Tách tất cả tiêu chí chấm, trọng số theo phần trăm và mô tả thang 1, 3, 5. Giữ đúng tiêu chí và trọng số nguồn. Đặt inferred=true khi cần tự soạn mức hoặc không xác định trọng số (dùng 0 cho trọng số thiếu). Dùng ID slug ASCII chữ thường. Mỗi tiêu chí dẫn một đoạn nguồn nguyên văn, hoặc source=null khi không có nguồn. Với văn bản dán dùng page=null.',
   },
   draft: {
-    schema: z.strictObject({ items: z.array(z.strictObject({ ...item, question: z.string().max(450), suggestion: z.string().max(650) })).min(1).max(12), issues: z.array(z.string().max(350)).max(8) }),
+    schema: draftSchema,
     instruction: 'Soát nháp theo từng ID tiêu chí, phát hiện căn cứ và lỗ hổng, đặt câu hỏi phản biện và gợi ý cách sửa có thể thực hiện. Ghi issues chỉ cho vấn đề quy định thấy trong memo. Khi có bảng thử trước/sau, trích đúng số liệu có trong bảng, mô tả giới hạn mẫu nhỏ. Tuyệt đối không cho điểm từng mục hoặc tổng, nhận định xếp hạng, giải, xác suất, thang điểm, thông tin ẩn hay cách diễn đạt hàm ý dự đoán. Số đo thực nghiệm có thể trích nguyên văn.',
   },
   assessment: {
@@ -99,6 +101,55 @@ const grounded = (ref, input) => {
   const quote = normalized(ref.quote);
   return Boolean(text && quote && normalized(text).includes(quote));
 };
+
+function evidenceChoices(input) {
+  const documents = [
+    ...input.pages.map(({ page, text }) => ({ page, source: null, text })),
+    ...Object.entries(input.supplementalSources ?? {}).map(([source, text]) => ({ page: null, source, text })),
+  ];
+  return documents.flatMap(({ page, source, text }) =>
+    [...text.matchAll(/\S[^\r\n]{0,249}(?=\s|$)|\S[^\r\n]{0,249}/gu)].map(([quote]) => ({ page, source, quote: quote.trim() }))
+      .filter(ref => ref.quote.length >= 3)
+  );
+}
+
+function comparisonTables(choices) {
+  const tables = [];
+  let table = [];
+  for (const [index, ref] of choices.entries()) {
+    const previous = choices[index - 1];
+    if (table.length && (ref.page !== previous.page || ref.source !== previous.source || !ref.quote.includes('|'))) {
+      if (table.length >= 2) tables.push(table);
+      table = [];
+    }
+    if (ref.quote.includes('|')) table.push({ id: index + 1, cells: ref.quote.split('|').map(cell => cell.trim()) });
+  }
+  if (table.length >= 2) tables.push(table);
+  return tables;
+}
+
+function resolveEvidenceIds(value, schema, choices, input) {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw problem(502, 'AI_SCHEMA', 'AI trả về kết quả sai định dạng. Hãy thử lại.');
+  for (const { criterionId, id } of parsed.data.supplementalEvidence ?? []) {
+    const row = parsed.data.items.find(item => item.criterionId === criterionId);
+    if (!row || !choices[id - 1]?.source) {
+      throw problem(502, 'AI_CITATION', 'AI chọn nguồn bổ sung hoặc tiêu chí không tồn tại. Hãy thử lại.');
+    }
+    row.evidence = [...new Set([id, ...row.evidence])].slice(0, 3);
+  }
+  delete parsed.data.supplementalEvidence;
+  for (const row of parsed.data.items) {
+    if (row.evidence.some(id => !choices[id - 1])) {
+      throw problem(502, 'AI_CITATION', 'AI chọn trích dẫn không tồn tại. Hãy thử lại.');
+    }
+    row.evidence = [...new Set(row.evidence)].map(id => {
+      const { page, source, quote } = choices[id - 1];
+      return input.supplementalSources ? { page, source, quote } : { page, quote };
+    });
+  }
+  return parsed.data;
+}
 
 // Ratios and level numbers can describe a pilot or cite a rubric target. Require
 // judging context around them unless the entire field is a bare score.
@@ -233,13 +284,25 @@ async function provider(task, input, { providerName, model, apiKey, scope, reser
   const schema = schemaFor(task, input);
   const { instruction } = tasks[task];
   const instructions = [system, instruction];
-  if (schema === supplementalAssessmentSchema) instructions.push(supplementalInstruction);
   const gemini = providerName === 'gemini';
-  if (gemini && task !== 'feedback') {
+  const selectionSchema = gemini
+    ? schema === supplementalAssessmentSchema ? geminiSupplementalEvidenceSchema : geminiEvidenceSchemas[task]
+    : undefined;
+  const choices = selectionSchema ? evidenceChoices(input) : undefined;
+  if (choices) {
+    instructions.push(
+      'evidenceChoices chứa nội dung thực tế của bài, được liệt kê theo thứ tự từng nguồn. Trường evidence nhận tối đa ba id số nguyên cho mỗi tiêu chí. Chọn id của đoạn trực tiếp hỗ trợ nhận xét. Nếu không có bằng chứng đủ sát, dùng mảng rỗng.',
+      'Nếu có bảng số liệu thực nghiệm liên quan trong comparisonTables, ít nhất một tiêu chí thích hợp phải dùng id của hàng so sánh tổng hợp, ví dụ Median hoặc Trung vị, nếu bảng có hàng đó. Dùng thứ tự các cột trong hàng tiêu đề để trình bày đúng hai giá trị. Ưu tiên bằng chứng số đo cho cùng tác vụ hơn mô tả chung của mục tiêu. Nếu văn bản nêu cỡ mẫu, hãy chọn id nêu cỡ mẫu và nhận xét giới hạn thử nghiệm. Chỉ nhận xét thiếu số liệu khi các nguồn thực sự thiếu số liệu đó.',
+    );
+    if (input.supplementalSources) {
+      instructions.push('Đánh giá supplementalChoices riêng và trả tối đa hai liên kết trong supplementalEvidence, mỗi liên kết gồm criterionId phù hợp và id của đoạn bổ sung. Nếu đoạn bổ sung mô tả kết quả thử nghiệm, khả năng hoặc giới hạn liên quan, hãy trả ít nhất một liên kết. Chỉ dùng mảng rỗng khi mọi đoạn bổ sung đều không liên quan. Nguồn videoTranscript là bản chép lời, prototypeText là mô tả prototype, đều do đội cung cấp và chưa xác minh. Trong items, giữ thêm id từ evidenceChoices của PDF khi liên quan.');
+    }
+  } else if (schema === supplementalAssessmentSchema) {
+    instructions.push(supplementalInstruction);
+  } else if (gemini && task === 'rubric') {
     instructions.push('Giữ nguyên ngôn ngữ gốc trong quote. Sao chép một đoạn ngắn liên tiếp bằng đúng chữ và dấu câu của nguồn. Chỉ các phần nhận xét dùng tiếng Việt. Nếu không tìm thấy đoạn trích nguyên văn, bỏ trích dẫn đó.');
   }
-  const generationSchema = gemini && schema === supplementalAssessmentSchema ? geminiSupplementalAssessmentSchema : schema;
-  const json = z.toJSONSchema(generationSchema);
+  const json = z.toJSONSchema(selectionSchema ?? schema);
   delete json.$schema;
   const endpoint = gemini
     ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
@@ -249,7 +312,12 @@ async function provider(task, input, { providerName, model, apiKey, scope, reser
     ...(gemini ? { 'x-goog-api-key': apiKey } : { authorization: `Bearer ${apiKey}` }),
   };
   const prompt = instructions.join('\n\n');
-  const serializedInput = JSON.stringify(input);
+  const numberedChoices = choices?.map((ref, index) => ({ id: index + 1, ...ref }));
+  const serializedInput = JSON.stringify(numberedChoices ? {
+    criteria: input.criteria, comparisonTables: comparisonTables(choices),
+    evidenceChoices: numberedChoices.filter(ref => !ref.source),
+    ...(input.supplementalSources && { supplementalChoices: numberedChoices.filter(ref => ref.source) }),
+  } : input);
   const started = Date.now();
   const geminiBody = (systemText) => JSON.stringify({
     systemInstruction: { parts: [{ text: systemText }] },
@@ -297,10 +365,13 @@ async function provider(task, input, { providerName, model, apiKey, scope, reser
     }
     let data;
     try {
+      if (choices) value = resolveEvidenceIds(value, selectionSchema, choices, input);
       data = validateAiOutput(task, value, input);
     } catch (error) {
       if (!gemini || attempt || error.code !== 'AI_CITATION') throw error;
-      const correction = 'Một câu trích đã không khớp với đúng nguồn. Hãy tạo lại kết quả và chỉ trích cụm ngắn có thể sao chép chính xác từ đúng nguồn. Khi không chắc, bỏ câu trích đó và giữ nhận xét phù hợp.';
+      const correction = choices
+        ? 'Một id không tồn tại hoặc không khớp danh sách nguồn. Hãy tạo lại, giữ id tài liệu chính trong evidenceChoices và id bổ sung trong supplementalChoices.'
+        : 'Một câu trích đã không khớp với đúng nguồn. Hãy tạo lại và chỉ trích cụm ngắn có thể sao chép chính xác từ đúng nguồn. Khi không chắc, bỏ câu trích đó.';
       body = geminiBody(`${prompt}\n\n${correction}`);
       continue;
     }
@@ -350,7 +421,7 @@ export async function runAi(task, input, options = {}) {
   const serialized = JSON.stringify(input);
   if (serialized.length > 85_000) throw problem(413, 'AI_INPUT_SIZE', 'Tài liệu vượt giới hạn nội dung cho một lượt phân tích.');
   const parts = [scope, task, config.model, PROMPT_VERSION, serialized];
-  if (config.providerName === 'gemini') parts.unshift('gemini');
+  if (config.providerName === 'gemini') parts.unshift('gemini-v3');
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(parts)));
   const key = Buffer.from(hash).toString('hex');
   const generate = () => provider(task, input, { ...config, scope: String(scope).split('/')[0], reserveAttempt });
